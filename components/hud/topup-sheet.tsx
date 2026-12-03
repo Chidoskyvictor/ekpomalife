@@ -18,6 +18,7 @@ type Pack = {
 }
 
 type PacksResponse = { ok: true; packs: Pack[] }
+type RecheckResponse = { ok: true; checked: number; credited: number; naira: number }
 type InitResponse = { ok: true; reference: string; access_code: string; authorization_url: string }
 type VerifyResponse = {
   ok: true
@@ -47,6 +48,20 @@ export function TopUpSheet({ open, onOpenChange }: { open: boolean; onOpenChange
   const [busyId, setBusyId] = useState<string | null>(null)
   const busyRef = useRef(false)
   const checkedReturn = useRef(false)
+  const [rechecking, setRechecking] = useState(false)
+
+  // "Paid but nothing showed?" Ask the server to re-check this player's own payments with Paystack.
+  const recheck = async () => {
+    if (rechecking) return
+    setRechecking(true)
+    const result = await apiPost<RecheckResponse>('/wallet/topup/recheck', {})
+    setRechecking(false)
+    if (!result.ok) return notifyToast(result.error || 'Could not check right now. Try again in a minute.', false)
+    if (result.credited > 0) {
+      notifyToast(`Found it! ${naira(result.naira)} payment added to your game money.`, true)
+      void refreshServer()
+    } else notifyToast(result.checked ? 'No new payment found yet. If you were charged, it can take a few minutes. Try again soon.' : 'No unfinished payments to check.', true)
+  }
 
   const verify = useCallback(
     async (reference: string) => {
@@ -199,6 +214,9 @@ export function TopUpSheet({ open, onOpenChange }: { open: boolean; onOpenChange
           </div>
         )}
         <p className={styles.note}>Payments are processed securely by Paystack.</p>
+        <button type="button" className={styles.recheck} disabled={rechecking} onClick={() => void recheck()}>
+          {rechecking ? 'Checking…' : 'Paid but money not showing? Tap to check'}
+        </button>
       </div>
     </HudDrawer>
   )

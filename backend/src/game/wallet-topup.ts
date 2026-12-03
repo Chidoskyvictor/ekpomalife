@@ -173,6 +173,67 @@ export async function verifyTopup(userId: string, reference: string) {
   return view(row.status, false)
 }
 
+/** A checkout nobody paid within this long is closed off as failed (still credited if Paystack later confirms it). */
+const GIVE_UP_MS = 48 * 60 * 60 * 1000
+
+/**
+ * Safety net for payments the webhook missed and the player never came back to the game to confirm:
+ * every few minutes, ask Paystack about recent pending top-ups. Paid → credit (idempotent, so never twice);
+ * failed/reversed → failed; still unpaid after GIVE_UP_MS → failed, so the admin numbers stay honest.
+ */
+export async function reconcilePendingTopups(limit = 40) {
+  if (!paystackConfigured()) return { checked: 0, credited: 0, closed: 0 }
+  const pending = await pool.query<TopupRow>(
+    `SELECT * FROM wallet_topups
+      WHERE status = 'pending' AND created_at < NOW() - INTERVAL '2 minutes' AND created_at > NOW() - INTERVAL '30 days'
+      ORDER BY created_at ASC LIMIT $1`,
+    [limit],
+  )
+  let credited = 0
+  let closed = 0
+  for (const row of pending.rows) {
+    const old = Date.now() - new Date(row.created_at).getTime() > GIVE_UP_MS
+    const result = await paystack<PaystackVerifyData>(`/transaction/verify/${encodeURIComponent(row.reference)}`).catch(() => null)
+    const data = result?.status ? result.data : undefined
+    if (data?.status === 'success') {
+      if (Number(data.amount) === Number(row.amount_kobo) && data.currency === 'NGN') {
+        if (await creditTopup(row.reference, Number(data.amount))) {
+          credited += 1
+          console.info(`[topup] reconcile credited ${row.reference} (${row.pack_id})`)
+        }
+      } else console.warn(`[topup] reconcile mismatch for ${row.reference}: got ${data.amount} ${data.currency ?? ''}`)
+      continue
+    }
+    // Paystack answered (failed/reversed/abandoned, or "reference not found" because the checkout never opened)
+    const answered = Boolean(result)
+    if (data?.status === 'failed' || data?.status === 'reversed' || (old && answered)) {
+      const r = await pool.query(`UPDATE wallet_topups SET status = 'failed' WHERE reference = $1 AND status = 'pending'`, [row.reference])
+      closed += r.rowCount ?? 0
+    }
+  }
+  return { checked: pending.rows.length, credited, closed }
+}
+
+/** "Payment not showing?": re-check this player's own unpaid top-ups from the last 30 days. */
+export async function recheckMyTopups(userId: string) {
+  const mine = await pool.query<{ reference: string }>(
+    `SELECT reference FROM wallet_topups
+      WHERE user_id = $1 AND status IN ('pending', 'failed') AND created_at > NOW() - INTERVAL '30 days'
+      ORDER BY created_at DESC LIMIT 10`,
+    [userId],
+  )
+  let credited = 0
+  let naira = 0
+  for (const { reference } of mine.rows) {
+    const r = await verifyTopup(userId, reference).catch(() => null)
+    if (r?.ok && r.credited) {
+      credited += 1
+      naira += r.naira
+    }
+  }
+  return { ok: true as const, checked: mine.rows.length, credited, naira }
+}
+
 export function validPaystackSignature(rawBody: Buffer, signature: string | undefined) {
   if (!env.PAYSTACK_SECRET_KEY || !signature) return false
   const expected = createHmac('sha512', env.PAYSTACK_SECRET_KEY).update(rawBody).digest('hex')

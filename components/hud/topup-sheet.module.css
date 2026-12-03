@@ -130,3 +130,22 @@
   font-size: 0.75rem;
   color: var(--muted-foreground, #6b7280);
 }
+
+/* "Paid but money not showing?" — a quiet text button under the note */
+.recheck {
+  min-height: 44px;
+  margin-top: 4px;
+  padding: 0 14px;
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--primary, #2f6fed);
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.recheck:disabled {
+  opacity: 0.6;
+  cursor: default;
+}

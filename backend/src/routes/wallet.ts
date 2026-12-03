@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyReply } from 'fastify'
 import { z } from 'zod'
 import { getSessionUser } from '../auth/current-user.js'
 import { WALLET_PACKS } from '../game/wallet-packs.js'
-import { handlePaystackEvent, initTopup, validPaystackSignature, verifyTopup } from '../game/wallet-topup.js'
+import { handlePaystackEvent, initTopup, paystackConfigured, recheckMyTopups, validPaystackSignature, verifyTopup } from '../game/wallet-topup.js'
 
 const notLoggedIn = (reply: FastifyReply) => reply.code(401).send({ ok: false, error: 'Log in to play.' })
 const initSchema = z.object({ pack_id: z.string().min(1).max(40) })
@@ -41,6 +41,14 @@ export async function walletRoutes(app: FastifyInstance) {
     const result = await verifyTopup(user.id, parsed.data.reference)
     if (!result.ok) return reply.code(result.code).send({ ok: false, error: result.error })
     return result
+  })
+
+  // "Payment not showing?": re-check the player's own unpaid top-ups with Paystack
+  app.post('/wallet/topup/recheck', { config: { rateLimit: { max: 4, timeWindow: '1 minute' } } }, async (request, reply) => {
+    const user = await getSessionUser(request)
+    if (!user) return notLoggedIn(reply)
+    if (!paystackConfigured()) return reply.code(503).send({ ok: false, error: 'Top-ups are not available yet.' })
+    return recheckMyTopups(user.id)
   })
 
   // Webhook in its own encapsulated scope so the raw-body JSON parser only applies here.
