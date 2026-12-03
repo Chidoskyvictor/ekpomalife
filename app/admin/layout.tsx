@@ -8,5 +8,6 @@ export const metadata: Metadata = {
 }
 
 export default function AdminLayout({ children }: { children: ReactNode }) {
-  return children
+  // html/body are overflow:hidden for the game canvas, so admin pages scroll inside this box
+  return <div className="h-dvh overflow-y-auto overscroll-contain bg-white">{children}</div>
 }

@@ -124,12 +124,29 @@ function Stats() {
           <p className="mt-2 text-xs text-neutral-500">Visits per day start counting from this update.</p>
         )}
       </Section>
+      <Section title="Coming back (retention)">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <Card label="Active last 7 days" value={s.growth.activeWeek.toLocaleString()} />
+          <Card label="Active last 30 days" value={s.growth.activeMonth.toLocaleString()} />
+          <Card label="Back after 1 day" value={`${s.growth.d1}%`} sub={`of ${s.growth.d1Base} new (30 days)`} />
+          <Card label="Back after 7 days" value={`${s.growth.d7}%`} sub={`of ${s.growth.d7Base} new (30 days)`} />
+        </div>
+        <p className="mt-2 text-xs text-neutral-500">
+          New players: {s.growth.newDays.map((d) => `${d.day.slice(5)} · ${d.count}`).join('  |  ') || 'none in 14 days'}
+        </p>
+      </Section>
       <Section title="Revenue (successful top-ups)">
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           <Card label="Today" value={naira(s.revenue.today)} />
           <Card label="Last 7 days" value={naira(s.revenue.week)} />
           <Card label="Last 30 days" value={naira(s.revenue.month)} />
           <Card label="All time" value={naira(s.revenue.total)} sub={`${s.revenue.count.toLocaleString()} top-ups`} />
+        </div>
+        <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <Card label="Real paying players" value={s.payers.real.toLocaleString()} sub={`${s.payers.conversion}% of players · team excluded`} />
+          <Card label="Real players' revenue" value={naira(s.payers.realRevenue)} />
+          <Card label="Average per payer" value={naira(s.payers.real ? Math.round(s.payers.realRevenue / s.payers.real) : 0)} />
+          <Card label="Started, didn't pay" value={s.payers.pendingPlayers.toLocaleString()} sub="players with a pending top-up" />
         </div>
         <p className="mt-2 text-xs text-neutral-500">
           Pending {s.revenue.pending} · Failed {s.revenue.failed} · Hub rewards paid {naira(s.feedback.rewarded)}

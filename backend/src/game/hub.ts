@@ -1,4 +1,5 @@
 import { pool } from '../db.js'
+import { env } from '../env.js'
 import { createId } from '../ids.js'
 import { sendMail } from '../mail/send.js'
 import { applyCash } from './game-state.js'
@@ -200,7 +201,8 @@ export async function react(userId: string, postId: string, emoji: string) {
 
 export async function adminStats() {
   const one = async <T>(sql: string, params: unknown[] = []) => (await pool.query(sql, params)).rows[0] as T
-  const [visits, players, revenue, feedback, days] = await Promise.all([
+  const admins = env.ADMIN_USERNAMES.split(',').map((u) => u.trim().toLowerCase()).filter(Boolean)
+  const [visits, players, revenue, feedback, days, growth, newDays, payers] = await Promise.all([
     one<{ total: string; today: string }>(
       `SELECT (SELECT value FROM site_counters WHERE id = 'visits') AS total,
               COALESCE((SELECT count FROM site_visits_daily WHERE day = (NOW() AT TIME ZONE 'Africa/Lagos')::date), 0) AS today`,
@@ -227,7 +229,31 @@ export async function adminStats() {
        FROM hub_submissions`,
     ),
     pool.query<{ day: string; count: string }>(`SELECT day::text, count FROM site_visits_daily ORDER BY day DESC LIMIT 14`),
+    // Activity and retention (from login sessions: a player who logged out and never came back is not counted as active)
+    one<{ week: number; month: number; d1_base: number; d1: number; d7_base: number; d7: number }>(
+      `WITH seen AS (SELECT user_id, MAX(last_seen_at) AS last FROM sessions GROUP BY user_id),
+            c AS (SELECT u.created_at, s.last FROM users u LEFT JOIN seen s ON s.user_id = u.id WHERE u.created_at > NOW() - INTERVAL '30 days')
+       SELECT (SELECT COUNT(*)::int FROM seen WHERE last > NOW() - INTERVAL '7 days') AS week,
+              (SELECT COUNT(*)::int FROM seen WHERE last > NOW() - INTERVAL '30 days') AS month,
+              (SELECT COUNT(*)::int FROM c WHERE created_at < NOW() - INTERVAL '1 day') AS d1_base,
+              (SELECT COUNT(*)::int FROM c WHERE created_at < NOW() - INTERVAL '1 day' AND last >= created_at + INTERVAL '1 day') AS d1,
+              (SELECT COUNT(*)::int FROM c WHERE created_at < NOW() - INTERVAL '7 days') AS d7_base,
+              (SELECT COUNT(*)::int FROM c WHERE created_at < NOW() - INTERVAL '7 days' AND last >= created_at + INTERVAL '7 days') AS d7`,
+    ),
+    pool.query<{ day: string; count: number }>(
+      `SELECT (created_at AT TIME ZONE 'Africa/Lagos')::date::text AS day, COUNT(*)::int AS count
+       FROM users WHERE created_at > NOW() - INTERVAL '14 days' GROUP BY 1 ORDER BY 1 DESC`,
+    ),
+    one<{ payers: number; real_payers: number; real_kobo: string; pending_users: number }>(
+      `SELECT COUNT(DISTINCT t.user_id) FILTER (WHERE t.status = 'success')::int AS payers,
+              COUNT(DISTINCT t.user_id) FILTER (WHERE t.status = 'success' AND NOT (LOWER(u.username) = ANY($1)))::int AS real_payers,
+              COALESCE(SUM(t.amount_kobo) FILTER (WHERE t.status = 'success' AND NOT (LOWER(u.username) = ANY($1))), 0) AS real_kobo,
+              COUNT(DISTINCT t.user_id) FILTER (WHERE t.status = 'pending')::int AS pending_users
+       FROM wallet_topups t JOIN users u ON u.id = t.user_id`,
+      [admins],
+    ),
   ])
+  const pct = (n: number, base: number) => (base ? Math.round((n / base) * 100) : 0)
   const naira = (kobo: string | number) => Math.round(Number(kobo) / 100)
   return {
     ok: true as const,
@@ -243,6 +269,22 @@ export async function adminStats() {
       failed: revenue.failed,
     },
     feedback: { waiting: feedback.waiting, rewarded: Number(feedback.rewarded) },
+    growth: {
+      activeWeek: growth.week,
+      activeMonth: growth.month,
+      d1: pct(growth.d1, growth.d1_base),
+      d1Base: growth.d1_base,
+      d7: pct(growth.d7, growth.d7_base),
+      d7Base: growth.d7_base,
+      newDays: newDays.rows,
+    },
+    payers: {
+      all: payers.payers,
+      real: payers.real_payers,
+      realRevenue: naira(payers.real_kobo),
+      pendingPlayers: payers.pending_users,
+      conversion: pct(payers.real_payers, players.total),
+    },
   }
 }
 

@@ -5,6 +5,8 @@ export type AdminStats = {
   players: { total: number; newToday: number; online: number; playedToday: number }
   revenue: { today: number; week: number; month: number; total: number; count: number; pending: number; failed: number }
   feedback: { waiting: number; rewarded: number }
+  growth: { activeWeek: number; activeMonth: number; d1: number; d1Base: number; d7: number; d7Base: number; newDays: { day: string; count: number }[] }
+  payers: { all: number; real: number; realRevenue: number; pendingPlayers: number; conversion: number }
 }
 
 export type AdminTopup = {
