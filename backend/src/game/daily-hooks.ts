@@ -8,10 +8,13 @@ import {
   cycleDay,
   nextStreak,
   pickStory,
+  DETTY_STREAK_BONUS,
+  STREAK_REWARDS,
   rewardForStreak,
   shouldOfferStory,
   type StoryEffects,
 } from './daily-hooks-rules.js'
+import { isDettyDecember } from './missions-rules.js'
 import { clockFromGameTime, realGameTime } from './time.js'
 
 type Fail = { ok: false; code: number; error: string }
@@ -27,6 +30,8 @@ export type StreakView = {
   checkedInToday: boolean
   nextReward: number
   rewards: number[]
+  /** Detty December is on: rewards include the festive bonus */
+  detty: boolean
 }
 
 export type CheckinResult = StreakView & { granted: number; firstToday: boolean; cash: number | null; version: number | null }
@@ -38,7 +43,7 @@ async function characterIdFor(client: PoolClient, userId: string): Promise<strin
   return r.rows[0]?.id ?? null
 }
 
-export function streakView(row: StreakRow | undefined, day: number): StreakView {
+export function streakView(row: StreakRow | undefined, day: number, detty = isDettyDecember(Date.now())): StreakView {
   const streak = row?.current_streak ?? 0
   const checkedInToday = Boolean(row && row.last_checkin_day === day)
   // A missed day means the streak is broken: the next check-in will be day 1
@@ -50,8 +55,9 @@ export function streakView(row: StreakRow | undefined, day: number): StreakView 
     best: row?.best_streak ?? 0,
     cycleDay: shown ? cycleDay(shown) : 0,
     checkedInToday,
-    nextReward: rewardForStreak(upcoming),
-    rewards: [5_000, 7_000, 10_000, 12_000, 15_000, 20_000, 50_000],
+    nextReward: rewardForStreak(upcoming, detty),
+    rewards: STREAK_REWARDS.map((r, i) => r + (detty ? DETTY_STREAK_BONUS[i]! : 0)),
+    detty,
   }
 }
 
@@ -89,8 +95,9 @@ export async function checkIn(userId: string): Promise<{ ok: true; checkin: Chec
       await client.query('COMMIT')
       return { ok: true, checkin: { ...streakView(row, day), granted: 0, firstToday: false, cash: null, version: null } }
     }
-    const granted = rewardForStreak(next)
-    const paid = await applyCash(client, characterId, granted, `Daily check-in: day ${cycleDay(next)} streak`, 'daily_checkin')
+    const detty = isDettyDecember(Date.now())
+    const granted = rewardForStreak(next, detty)
+    const paid = await applyCash(client, characterId, granted, `Daily check-in: day ${cycleDay(next)} streak${detty ? ' (Detty December)' : ''}`, 'daily_checkin')
     if (!paid.ok) {
       await client.query('ROLLBACK')
       return fail(409, 'Could not save your check-in. Try again.')
@@ -101,7 +108,7 @@ export async function checkIn(userId: string): Promise<{ ok: true; checkin: Chec
       [characterId, next, best, day],
     )
     await client.query('COMMIT')
-    const view = streakView({ current_streak: next, best_streak: best, last_checkin_day: day }, day)
+    const view = streakView({ current_streak: next, best_streak: best, last_checkin_day: day }, day, detty)
     return { ok: true, checkin: { ...view, granted, firstToday: true, cash: paid.cash, version: paid.version } }
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {})

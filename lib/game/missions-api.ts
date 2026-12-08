@@ -31,6 +31,7 @@ export type MissionsView = {
   resetsAt: number
   locationId: string | null
   serverNowMs: number
+  detty: boolean
 }
 
 // One shared copy for the HUD counter and the missions sheet
@@ -93,4 +94,5 @@ export const ROLE_TAG: Record<MissionRole, string> = {
   indigene: 'INDIGENE',
   general: 'GENERAL',
   tutorial: 'START HERE',
+  detty: 'DETTY DECEMBER',
 }

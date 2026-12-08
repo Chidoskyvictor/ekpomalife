@@ -4,6 +4,8 @@ import { applyCash } from './game-state.js'
 import {
   BOND_TARGET,
   DAILY_BONUS,
+  dettyMissionFor,
+  isDettyDecember,
   MISSION_BY_ID,
   clueFor,
   hoursLabel,
@@ -56,6 +58,8 @@ export type MissionsView = {
   resetsAt: number
   locationId: string | null
   serverNowMs: number
+  /** Detty December is on (themed mission + festive streak bonus) */
+  detty: boolean
 }
 
 type Fail = { ok: false; code: number; error: string }
@@ -90,7 +94,7 @@ async function loadDay(client: PoolClient, ch: Character, day: number, lock: boo
   // Brand-new players (coach_progress row missing or tutorial not finished) get the tutorial missions first
   const tut = await client.query<{ tutorial_done: boolean }>(`SELECT tutorial_done FROM coach_progress WHERE character_id = $1`, [ch.id])
   const tutorial = !tut.rows[0] || !tut.rows[0].tutorial_done
-  const picks = pickDailyMissions(`${ch.id}:${day}`, ch.character_type, await doneOnce(client, ch.id), tutorial)
+  const picks = pickDailyMissions(`${ch.id}:${day}`, ch.character_type, await doneOnce(client, ch.id), tutorial, dettyMissionFor(Date.now()))
   await client.query(
     `INSERT INTO daily_missions (character_id, day, mission_ids, hidden_place) VALUES ($1, $2, $3, $4)
      ON CONFLICT (character_id, day) DO NOTHING`,
@@ -129,6 +133,7 @@ function viewOf(row: DayRow, ch: Character, day: number): MissionsView {
     resetsAt: GAME_EPOCH_MS + day * DAY_MINUTES * 60_000,
     locationId: ch.location_id,
     serverNowMs: Date.now(),
+    detty: isDettyDecember(Date.now()),
   }
 }
 

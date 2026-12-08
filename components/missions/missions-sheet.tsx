@@ -87,6 +87,15 @@ export function MissionsSheet({ open, onClose }: { open: boolean; onClose: () =>
     >
       {view ? (
         <div className={styles.body}>
+          {view.detty ? (
+            <div className={styles.detty}>
+              <span aria-hidden="true">🪩</span>
+              <p>
+                <strong>Detty December is on</strong>
+                Festive streak bonus every day, plus a new party mission each day until 31 Dec.
+              </p>
+            </div>
+          ) : null}
           {streak ? (
             <div className={styles.streak}>
               <div className={styles.streakHead}>
@@ -125,7 +134,7 @@ export function MissionsSheet({ open, onClose }: { open: boolean; onClose: () =>
               const tutorialAuto = m.auto === 'eat' || m.auto === 'ride' || m.auto === 'text'
               const where = m.auto === 'bond' || tutorialAuto ? 'Anywhere' : m.places.length > 1 ? `${placeName} or nearby` : placeName
               return (
-                <article key={m.id} className={`${styles.card} ${m.done ? styles.cardDone : ''}`}>
+                <article key={m.id} className={`${styles.card} ${m.done ? styles.cardDone : ''} ${m.role === 'detty' ? styles.cardDetty : ''}`}>
                   <div className={styles.cardTop}>
                     <span className={styles.emoji} aria-hidden="true">
                       {m.emoji}

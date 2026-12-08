@@ -10,6 +10,8 @@ export type StreakView = {
   checkedInToday: boolean
   nextReward: number
   rewards: number[]
+  /** Detty December is on: rewards include the festive bonus */
+  detty: boolean
 }
 export type CheckinResult = StreakView & { granted: number; firstToday: boolean; cash: number | null; version: number | null }
 

@@ -6,8 +6,12 @@
 /** ₦ for day 1…7 of the streak cycle; day 7 is the gift. */
 export const STREAK_REWARDS = [5_000, 7_000, 10_000, 12_000, 15_000, 20_000, 50_000] as const
 
-export function rewardForStreak(streak: number): number {
-  return STREAK_REWARDS[(Math.max(1, streak) - 1) % STREAK_REWARDS.length]!
+/** Detty December (1–31 Dec, Lagos): extra ₦ on top of the normal reward, bigger on the gift day. */
+export const DETTY_STREAK_BONUS = [2_000, 2_000, 2_000, 2_000, 2_000, 2_000, 10_000] as const
+
+export function rewardForStreak(streak: number, detty = false): number {
+  const i = (Math.max(1, streak) - 1) % STREAK_REWARDS.length
+  return STREAK_REWARDS[i]! + (detty ? DETTY_STREAK_BONUS[i]! : 0)
 }
 
 /** Position 1–7 inside the cycle. */

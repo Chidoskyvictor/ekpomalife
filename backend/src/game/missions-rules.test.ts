@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MISSIONS, MISSION_BY_ID, missionPlaces, pickDailyMissions, swapMission } from './missions-rules.js'
+import { MISSIONS, MISSION_BY_ID, dettyMissionFor, isDettyDecember, missionPlaces, pickDailyMissions, swapMission } from './missions-rules.js'
 import { PLACES } from './places.js'
 
 const placeIds = new Set(PLACES.map((p) => p.id))
@@ -79,5 +79,31 @@ describe('missions and student status', () => {
         expect(ids.some((id) => MISSION_BY_ID.get(id)!.role === 'student'), `${type} day ${day}`).toBe(false)
       }
     }
+  })
+})
+
+describe('Detty December', () => {
+  const lagos = (iso: string) => Date.parse(iso)
+  it('is on for all of December in Lagos time and off otherwise', () => {
+    expect(isDettyDecember(lagos('2026-12-01T00:00:00+01:00'))).toBe(true)
+    expect(isDettyDecember(lagos('2026-12-31T23:59:00+01:00'))).toBe(true)
+    expect(isDettyDecember(lagos('2027-01-01T00:00:00+01:00'))).toBe(false)
+    expect(isDettyDecember(lagos('2026-11-30T23:59:00+01:00'))).toBe(false)
+    expect(dettyMissionFor(lagos('2027-01-05T12:00:00+01:00'))).toBeNull()
+  })
+  it('a different themed mission on consecutive days, all with valid places', () => {
+    const ids = new Set<string>()
+    for (let d = 1; d <= 8; d++) ids.add(dettyMissionFor(lagos(`2026-12-${String(d).padStart(2, '0')}T12:00:00+01:00`))!)
+    expect(ids.size).toBe(8)
+    for (const id of ids) for (const p of MISSION_BY_ID.get(id)!.places as string[]) expect(placeIds.has(p)).toBe(true)
+  })
+  it('the themed mission takes the General slot and never raises the count above 3', () => {
+    const a = pickDailyMissions('c:1', 'student', new Set(), false, 'detty-sazza')
+    expect(a.ids).toHaveLength(3)
+    expect(a.ids[2]).toBe('detty-sazza')
+    const b = pickDailyMissions('c:1', 'casual', new Set(), false, 'detty-sazza')
+    expect(b.ids).toHaveLength(3)
+    expect(b.ids[0]).toBe('detty-sazza')
+    expect(pickDailyMissions('c:1', 'student', new Set()).ids.some((id) => id.startsWith('detty'))).toBe(false)
   })
 })

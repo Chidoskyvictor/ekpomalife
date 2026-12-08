@@ -6,7 +6,7 @@
 
 import { LECTURE_BUILDINGS, lectureBuildingsFor } from './school-rules.js'
 
-export type MissionRole = 'student' | 'graduate' | 'lecturer' | 'indigene' | 'general' | 'tutorial'
+export type MissionRole = 'student' | 'graduate' | 'lecturer' | 'indigene' | 'general' | 'tutorial' | 'detty'
 
 export type MissionDef = {
   id: string
@@ -77,6 +77,15 @@ export const MISSIONS: MissionDef[] = [
   { id: 'birthday', role: 'general', emoji: '🎂', title: 'Attend a birthday party', blurb: 'Someone is turning up at Sazza.', places: ['sazza'], seconds: 35, reward: 5_000 },
   { id: 'crush', role: 'general', emoji: '💘', title: 'Get close to your crush', blurb: 'A quiet chat at the Relaxation Centre.', places: ['relaxation-centre'], seconds: 30, reward: 5_000 },
   { id: 'bond-5', role: 'general', emoji: '🫂', title: `Bond with ${BOND_TARGET} people`, blurb: 'Wave, laugh or chat with 5 different people anywhere.', places: [], seconds: 0, reward: 6_000, auto: 'bond' },
+  // —— Detty December (December only: one of these takes the General slot, a new one each date) ——
+  { id: 'detty-sazza', role: 'detty', emoji: '🪩', title: 'Detty dance at Sazza', blurb: 'December is for the dance floor. Show them your moves.', places: ['sazza'], seconds: 40, reward: 8_000 },
+  { id: 'detty-owambe', role: 'detty', emoji: '🥁', title: 'Owambe at the church', blurb: 'Aso ebi on. Go and spray the celebrants.', places: ['above-the-hills-church'], seconds: 40, reward: 8_000 },
+  { id: 'detty-market', role: 'detty', emoji: '🛍️', title: 'Christmas shopping', blurb: 'Market Square is packed. Get your Christmas bits.', places: ['market-square'], seconds: 35, reward: 7_000 },
+  { id: 'detty-jollof', role: 'detty', emoji: '🍛', title: 'Jollof at the bukka', blurb: 'Party jollof season. Go and get a plate.', places: ['bukka'], seconds: 30, reward: 7_000 },
+  { id: 'detty-park', role: 'detty', emoji: '🎄', title: 'Lights in the park', blurb: 'Take a Christmas photo under the lights.', places: ['park'], seconds: 30, reward: 7_000 },
+  { id: 'detty-match', role: 'detty', emoji: '🏟️', title: 'Boxing Day match', blurb: 'Kick off the festive tournament at the Sports Complex.', places: ['sports-complex'], seconds: 45, reward: 8_000 },
+  { id: 'detty-chill', role: 'detty', emoji: '🥂', title: 'Cheers at the Relaxation Centre', blurb: 'Link up with your people for the holidays.', places: ['relaxation-centre'], seconds: 30, reward: 7_000 },
+  { id: 'detty-shawarma', role: 'detty', emoji: '🌯', title: 'Shawarma run', blurb: 'Wise Gourmet after the party. Do not skip it.', places: ['wise-gourmet'], seconds: 25, reward: 7_000 },
 ]
 
 /** The first missions a brand-new player gets (see pickDailyMissions). */
@@ -141,7 +150,7 @@ function pickFrom(pool: MissionDef[], count: number, rand: () => number, skip: S
 }
 
 /** Today's 3 missions and hidden prize spot for a player. `done` = once-only missions already finished. */
-export function pickDailyMissions(seed: string, characterType: string | null, doneOnce: Set<string>, tutorial = false) {
+export function pickDailyMissions(seed: string, characterType: string | null, doneOnce: Set<string>, tutorial = false, detty: string | null = null) {
   const rand = seededRandom(seed)
   if (tutorial) {
     // Tutorial missions not yet done first, then ordinary general ones to make up 3
@@ -155,9 +164,10 @@ export function pickDailyMissions(seed: string, characterType: string | null, do
   const role = roleOf(characterType)
   const general = MISSIONS.filter((m) => m.role === 'general')
   const skip = new Set(doneOnce)
+  const themed = detty && MISSION_BY_ID.has(detty) ? [detty] : []
   const ids = role
-    ? [...pickFrom(MISSIONS.filter((m) => m.role === role), 2, rand, skip), ...pickFrom(general, 1, rand, skip)]
-    : pickFrom(general, MISSIONS_PER_DAY, rand, skip)
+    ? [...pickFrom(MISSIONS.filter((m) => m.role === role), 2, rand, skip), ...(themed.length ? themed : pickFrom(general, 1, rand, skip))]
+    : [...themed, ...pickFrom(general, MISSIONS_PER_DAY - themed.length, rand, skip)]
   const hidden = HIDDEN_SPOTS[Math.floor(rand() * HIDDEN_SPOTS.length)]!
   return { ids, hiddenPlace: hidden.place }
 }
@@ -169,6 +179,17 @@ export function swapMission(seed: string, characterType: string | null, current:
   const rand = seededRandom(`${seed}:swap`)
   const pool = MISSIONS.filter((m) => m.role === def.role)
   return pickFrom(pool, 1, rand, new Set([...current, ...doneOnce]))[0] ?? null
+}
+
+/** Detty December runs 1–31 December, Lagos time (UTC+1, no daylight saving). */
+const lagosDate = (ms: number) => new Date(ms + 3_600_000)
+export const isDettyDecember = (ms: number) => lagosDate(ms).getUTCMonth() === 11
+
+/** The themed mission for this Lagos date (a new one every day, back to the start of the list after 8). null outside December. */
+export function dettyMissionFor(ms: number): string | null {
+  if (!isDettyDecember(ms)) return null
+  const list = MISSIONS.filter((m) => m.role === 'detty')
+  return list[(lagosDate(ms).getUTCDate() - 1) % list.length]!.id
 }
 
 export const clueFor = (place: string) => HIDDEN_SPOTS.find((s) => s.place === place)?.clue ?? 'Look around Ekpoma.'

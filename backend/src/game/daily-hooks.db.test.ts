@@ -3,6 +3,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 /* Real-database test: OFF unless DAILY_DB_TESTS=1 on the dev Neon branch with migration 065 applied. */
 const run = process.env.DAILY_DB_TESTS === '1' ? describe : describe.skip
 const users: string[] = []
+// Detty December adds ₦2,000 to day 1
+const DAY1 = new Date(Date.now() + 3_600_000).getUTCMonth() === 11 ? 7_000 : 5_000
 let pool: typeof import('../db.js').pool
 let fixtures: typeof import('../test/db-fixtures.js')
 let hooks: typeof import('./daily-hooks.js')
@@ -23,12 +25,12 @@ run('daily hooks (database)', { timeout: 60_000 }, () => {
     users.push(u.userId)
     const first = await hooks.checkIn(u.userId)
     if (!first.ok) throw new Error(first.error)
-    expect(first.checkin).toMatchObject({ granted: 5_000, streak: 1, firstToday: true, checkedInToday: true })
+    expect(first.checkin).toMatchObject({ granted: DAY1, streak: 1, firstToday: true, checkedInToday: true })
     const again = await hooks.checkIn(u.userId)
     if (!again.ok) throw new Error(again.error)
     expect(again.checkin).toMatchObject({ granted: 0, firstToday: false, streak: 1 })
     const gs = await pool.query(`SELECT cash, version FROM game_state WHERE character_id = $1`, [u.characterId])
-    expect(Number(gs.rows[0].cash)).toBe(105_000)
+    expect(Number(gs.rows[0].cash)).toBe(100_000 + DAY1)
     expect(gs.rows[0].version).toBe(2)
     const led = await pool.query(`SELECT amount FROM ledger WHERE character_id = $1 AND kind = 'daily_checkin'`, [u.characterId])
     expect(led.rows).toHaveLength(1)
@@ -40,7 +42,7 @@ run('daily hooks (database)', { timeout: 60_000 }, () => {
     await pool.query(`INSERT INTO login_streaks (character_id, current_streak, best_streak, last_checkin_day) VALUES ($1, 4, 6, 1)`, [u.characterId])
     const r = await hooks.checkIn(u.userId)
     if (!r.ok) throw new Error(r.error)
-    expect(r.checkin).toMatchObject({ streak: 1, best: 6, granted: 5_000 })
+    expect(r.checkin).toMatchObject({ streak: 1, best: 6, granted: DAY1 })
   })
 
   it('stories: max 2 a day, choice applies once and changes stats', async () => {

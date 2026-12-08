@@ -118,6 +118,7 @@ export function DailyMoments() {
             onClick={(event) => event.stopPropagation()}
             {...motionProps}
           >
+            {checkin.detty ? <p className={styles.dettyTag}>🪩 Detty December bonus</p> : null}
             <span className={styles.emoji} aria-hidden="true">
               {checkin.cycleDay === 7 ? '🎁' : '🔥'}
             </span>

@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_STORIES_PER_DAY, SCHOOL_STORY_IDS, STORY_EVENTS, STREAK_REWARDS, cycleDay, nextStreak, pickStory, rewardForStreak, shouldOfferStory } from './daily-hooks-rules.js'
+import { DETTY_STREAK_BONUS, MAX_STORIES_PER_DAY, SCHOOL_STORY_IDS, STORY_EVENTS, STREAK_REWARDS, cycleDay, nextStreak, pickStory, rewardForStreak, shouldOfferStory } from './daily-hooks-rules.js'
 
 describe('login streak rules', () => {
+  it('Detty December adds a modest festive bonus, bigger on the gift day', () => {
+    expect(rewardForStreak(1, true)).toBe(7_000)
+    expect(rewardForStreak(7, true)).toBe(60_000)
+    expect(rewardForStreak(7, true) - rewardForStreak(7)).toBe(DETTY_STREAK_BONUS[6])
+  })
   it('rewards grow over 7 days, repeat, day 7 is the gift', () => {
-    expect([1, 2, 3, 4, 5, 6, 7].map(rewardForStreak)).toEqual([...STREAK_REWARDS])
+    expect([1, 2, 3, 4, 5, 6, 7].map((n) => rewardForStreak(n))).toEqual([...STREAK_REWARDS])
     expect(rewardForStreak(7)).toBe(50_000)
     expect(rewardForStreak(8)).toBe(5_000)
     expect(cycleDay(14)).toBe(7)
