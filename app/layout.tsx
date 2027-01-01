@@ -66,11 +66,11 @@ export default function RootLayout({
       suppressHydrationWarning
       className={`${geist.variable} ${inter.variable} ${fredoka.variable} ${jakarta.variable}`}
     >
-      <head>
-        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
-      </head>
       {/* Extensions (Grammarly…) add attributes to <body> before React hydrates */}
       <body className="font-sans antialiased" suppressHydrationWarning>
+        {/* First in <body>, not in a hand-written <head>: with a <head> here React sometimes lost its
+            place while hydrating ("Hydration failed", #418) and redrew the whole page */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         {process.env.NODE_ENV === 'development' ? <NoHScrollGuard /> : null}
         <PlayShell>{children}</PlayShell>
         {/* Crawlable homepage text, map image and JSON-LD: outside PlayShell's sign-in gate */}
