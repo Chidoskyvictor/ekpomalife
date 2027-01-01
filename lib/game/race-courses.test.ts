@@ -144,9 +144,15 @@ describe('AI drivers', () => {
 
 describe('AI personalities', () => {
   it('gives a field different characters, lanes and skill', () => {
-    const f = aiField('camry', 4, 11)
-    expect(new Set(f.map((x) => x.personality)).size).toBe(4)
-    expect(new Set(f.map((x) => x.lane.toFixed(1))).size).toBe(4)
+    for (let seed = 1; seed <= 50; seed++) {
+      const f = aiField('camry', 4, seed)
+      expect(new Set(f.map((x) => x.personality)).size).toBe(4)
+      // Lane and skill ranges overlap, but smooth and cautious never do: the field is always spread out
+      const smooth = f.find((x) => x.personality === 'smooth')!
+      const cautious = f.find((x) => x.personality === 'cautious')!
+      expect(cautious.lane - smooth.lane).toBeGreaterThanOrEqual(1.4)
+      expect(smooth.skill).toBeGreaterThan(cautious.skill)
+    }
   })
 
   it('does not drive through each other: three cars race and never overlap', () => {
