@@ -232,7 +232,7 @@ describe('Phone (DB)', () => {
     expect(asMoney(cash.rows[0]!.cash)).toBe(50)
   })
 
-  it('takeRide moves place (the clock stays real), ledger ride; CLOSED at 23:00', async () => {
+  it('takeRide moves place (the clock stays real), ledger ride; keke still runs at 23:00', async () => {
     const user = await createTestUser({ cash: 10_000 })
     usersToClean.push(user.userId)
     await givePhone(user.characterId)
@@ -253,13 +253,13 @@ describe('Phone (DB)', () => {
     )
     expect(ledger.rowCount).toBe(1)
 
-    // 23:00 — keke closed
+    // 23:00 — Keke Park is open 24h
     await setLocation(user.characterId, 'bukka', 23 * 60)
     await setCash(user.characterId, 10_000)
-    const closed = await takeRide(user.userId, 'admin-block', 'keke', key())
-    expect(closed.ok).toBe(false)
-    if (closed.ok) return
-    expect(closed.code).toBe('CLOSED')
+    const late = await takeRide(user.userId, 'admin-block', 'keke', key())
+    expect(late.ok).toBe(true)
+    if (!late.ok) return
+    expect(late.state.locationId).toBe('admin-block')
   })
 
   it('charge only at hostel; openApp drains battery/data and clears badges', async () => {

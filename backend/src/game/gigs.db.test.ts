@@ -177,14 +177,14 @@ run('gigs (database)', { timeout: 120_000 }, () => {
     expect((await pool.query(`SELECT status FROM gigs WHERE id = $1`, [a.id])).rows[0].status).toBe('completed')
     expect(await cashOf(worker.characterId)).toBe(4000)
 
-    const b = await post(owner, { category: 'cook', budget: 0, fee: 1500 })
+    const b = await post(owner, { category: 'cook', dish: 'dish-jollof-rice', budget: 0, fee: 1500 })
     ok(await g.applyToGig(worker.userId, b.id, '', k()))
     ok(await g.hireWorker(owner.userId, b.id, worker.userId, k()))
     const mid = await cashOf(owner.characterId)
     await pool.query(`UPDATE gigs SET expires_at = NOW() - INTERVAL '1 minute' WHERE id = $1`, [b.id])
     await g.sweepGigs()
     expect((await pool.query(`SELECT status FROM gigs WHERE id = $1`, [b.id])).rows[0].status).toBe('cancelled')
-    expect(await cashOf(owner.characterId)).toBe(mid + 1500)
+    expect(await cashOf(owner.characterId)).toBe(mid + 1500 + 1500) // the fee and the jollof ingredient money
   })
 
   it('dispute keeps the money held until support decides', async () => {
@@ -246,12 +246,12 @@ run('gigs (database)', { timeout: 120_000 }, () => {
     const owner = await player(20_000)
     const pro = await player(0)
     ok(await g.saveMyPro(pro.userId, { categories: ['cook'], fromPrice: 1000, pitch: 'I cook jollof' }))
-    const { id } = await post(owner, { category: 'cook', title: 'Cook for me you idiot', budget: 0, fee: 2500, directTo: pro.userId })
+    const { id } = await post(owner, { category: 'cook', dish: 'dish-jollof-rice', title: 'Cook for me you idiot', budget: 0, fee: 2500, directTo: pro.userId })
     expect((await pool.query(`SELECT title FROM gigs WHERE id = $1`, [id])).rows[0].title).toBe('Cook for me you i****')
     expect(ok(await g.listBoard(pro.userId)).gigs.find((x) => x.id === id)).toBeUndefined()
     expect(ok(await g.listWorking(pro.userId)).gigs.find((x) => x.id === id)?.role).toBe('offered')
     ok(await g.respondToOffer(pro.userId, id, true, k()))
-    expect(await cashOf(owner.characterId)).toBe(17_500)
+    expect(await cashOf(owner.characterId)).toBe(16_000) // fee 2,500 + jollof ingredients 1,500 held
     expect((await pool.query(`SELECT status, worker_id FROM gigs WHERE id = $1`, [id])).rows[0]).toMatchObject({ status: 'hired', worker_id: pro.userId })
   })
 
