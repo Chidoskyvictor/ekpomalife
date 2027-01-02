@@ -1,0 +1,303 @@
+/* The phone's drop-down panel. Same --nav-* colours and hard edge as the bars. */
+
+.scrim {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-drawer);
+  background: rgb(0 0 0 / 0.5);
+  pointer-events: auto;
+}
+
+/* Hangs just under the bar (12px + its 39px), which hud.tsx lifts above the scrim */
+.panel {
+  --tile: color-mix(in srgb, var(--nav-ink) 6%, transparent);
+  --under: calc(max(12px, env(safe-area-inset-top)) + 51px);
+  position: fixed;
+  top: var(--under);
+  right: 8px;
+  left: 8px;
+  z-index: calc(var(--z-drawer) + 2);
+  display: flex;
+  max-width: 440px;
+  max-height: calc(100dvh - var(--under) - 16px - env(safe-area-inset-bottom));
+  flex-direction: column;
+  box-sizing: border-box;
+  margin-inline: auto;
+  border: 1px solid var(--nav-line);
+  border-radius: 24px;
+  background: var(--nav-bg);
+  box-shadow: 0 4px 0 var(--nav-edge);
+  color: var(--nav-ink);
+  font-family: var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  outline: none;
+  pointer-events: auto;
+}
+
+/* It unrolls downwards from the bar and rolls back up into it */
+.panel[data-state='open'] {
+  animation: unroll 280ms var(--ease-ui);
+}
+
+.panel[data-state='closed'] {
+  animation: rollup 180ms ease forwards;
+}
+
+.scrim[data-state='open'] {
+  animation: fade 200ms ease;
+}
+
+.scrim[data-state='closed'] {
+  animation: fade 160ms ease reverse forwards;
+}
+
+@keyframes unroll {
+  from {
+    clip-path: inset(0 0 100% 0 round 24px);
+  }
+
+  to {
+    clip-path: inset(0 0 -6px 0 round 24px);
+  }
+}
+
+@keyframes rollup {
+  from {
+    clip-path: inset(0 0 -6px 0 round 24px);
+  }
+
+  to {
+    clip-path: inset(0 0 100% 0 round 24px);
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+.date {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 14px 16px 10px;
+  font-size: var(--fs-16);
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+
+.date span {
+  padding: 3px 8px;
+  border-radius: var(--r-pill);
+  background: var(--tile);
+  color: var(--nav-muted);
+  font-size: var(--fs-12);
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+.scroll {
+  display: grid;
+  min-height: 0;
+  gap: 14px;
+  padding: 0 14px 16px;
+  border-radius: 0 0 23px 23px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* —— Who is on —— */
+.stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.stats p {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  background: var(--tile);
+  color: var(--nav-muted);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.stats strong {
+  color: var(--nav-ink);
+  font-size: var(--fs-16);
+  font-weight: 800;
+}
+
+.live {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: #22c55e;
+  vertical-align: 1px;
+}
+
+/* —— Today —— */
+.label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  color: var(--nav-muted);
+  font-size: var(--fs-12);
+  font-weight: 600;
+}
+
+.label h3 {
+  margin: 0;
+  color: var(--nav-ink);
+  font-size: var(--fs-14);
+  font-weight: 800;
+}
+
+.list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.list li {
+  display: flex;
+  min-height: 56px;
+  align-items: center;
+  gap: 10px;
+}
+
+.list li + li {
+  border-top: 1px solid var(--nav-line);
+}
+
+.what {
+  display: flex;
+  min-width: 0;
+  min-height: 48px;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+button.what {
+  cursor: pointer;
+}
+
+.tile {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--tile);
+  font-size: var(--fs-16);
+}
+
+.words {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+
+.words > * {
+  overflow: hidden;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.words b {
+  font-size: var(--fs-14);
+  font-weight: 700;
+}
+
+.words > span {
+  color: var(--nav-muted);
+  font-size: var(--fs-12);
+  font-weight: 600;
+}
+
+.words em {
+  color: light-dark(#15803d, #3ddc97);
+  font-style: normal;
+  font-weight: 700;
+}
+
+.done .what {
+  opacity: 0.55;
+}
+
+.tick {
+  flex: none;
+  margin-right: 12px;
+  color: light-dark(#15803d, #3ddc97);
+}
+
+.act {
+  position: relative;
+  height: 32px;
+  flex: none;
+  padding: 0 15px 2px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--nav-active);
+  box-shadow: inset 0 -2px 0 var(--nav-active-edge);
+  color: var(--nav-on-active);
+  font: inherit;
+  font-size: var(--fs-14);
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 150ms ease;
+}
+
+.act::after {
+  content: '';
+  position: absolute;
+  inset: -8px 0;
+}
+
+.act:active {
+  transform: scale(0.94);
+}
+
+.act:disabled {
+  opacity: 0.5;
+}
+
+.what:focus-visible,
+.act:focus-visible {
+  border-radius: var(--r-pill);
+  outline: 3px solid #1f7ae0;
+  outline-offset: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel[data-state],
+  .scrim[data-state] {
+    animation-duration: 1ms;
+  }
+
+  .act {
+    transition: none;
+  }
+}

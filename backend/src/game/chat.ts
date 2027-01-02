@@ -8,6 +8,7 @@ import { cleanPeaks, parseVoiceBody, voiceContentType, voiceExt, VOICE_MAX_BYTES
 import { getVoice, putVoice, signedVoiceUrl, VOICE_LINK_SECONDS, voiceEnabled } from './voice-store.js'
 import { deletePhoto, getPhoto, photosEnabled, putPhoto } from './photo-store.js'
 import { randomBytes } from 'node:crypto'
+import { setTyping, typersIn } from './chat-typing.js'
 import {
   isoDaysAgo,
   PHOTO_HOLD_MS,
@@ -47,7 +48,7 @@ export type ChatSender = {
 }
 
 /** text · system ("X joined") · sticker (body = sticker id) · invite (body = host username) · visit (body = visited username) · money (body = naira amount) */
-export type MessageKind = 'text' | 'system' | 'sticker' | 'invite' | 'visit' | 'money' | 'game' | 'nudge' | 'bae' | 'voice' | 'photo'
+export type MessageKind = 'text' | 'system' | 'sticker' | 'invite' | 'visit' | 'money' | 'game' | 'nudge' | 'bae' | 'voice' | 'photo' | 'deleted'
 
 /** Naira you can send in one go from a direct chat: at least ₦100, no upper limit (only your balance). */
 export const TRANSFER_MIN = 100
@@ -84,8 +85,10 @@ export type ChatSummary = {
   peer: PlayerCard | null
   /** When the other player in a direct chat was last active (online = within 5 minutes). */
   peerLastSeen?: string | null
-  /** Hostel chats are pinned to the top of Messages and can't be unpinned. */
+  /** Hostel chats are always pinned to the top of Messages; players can pin people too. */
   pinned: boolean
+  /** You blocked the other player (direct chats). */
+  blocked?: boolean
   unread: number
   lastMessage: ChatMessage | null
 }
@@ -114,11 +117,15 @@ type MessageRow = {
 }
 
 const MESSAGE_SELECT = `
-  SELECT m.seq::text AS seq, m.chat_id, m.kind, m.body, m.created_at, m.sender_id, u.username,
+  SELECT m.seq::text AS seq, m.chat_id,
+         CASE WHEN m.deleted_at IS NOT NULL THEN 'deleted' ELSE m.kind END AS kind,
+         CASE WHEN m.deleted_at IS NOT NULL THEN '' ELSE m.body END AS body, m.created_at, m.sender_id, u.username,
          u.username AS display_name, u.is_support,
          pp.avatar_color, pp.avatar_emoji,
          (SELECT c.appearance FROM characters c WHERE c.user_id = m.sender_id LIMIT 1) AS appearance,
-         q.seq::text AS reply_id, q.kind AS reply_kind, q.body AS reply_body, qu.username AS reply_name,
+         q.seq::text AS reply_id,
+         CASE WHEN q.deleted_at IS NOT NULL THEN 'deleted' ELSE q.kind END AS reply_kind,
+         CASE WHEN q.deleted_at IS NOT NULL THEN '' ELSE q.body END AS reply_body, qu.username AS reply_name,
          (SELECT p.status FROM chat_photos p WHERE p.message_seq = m.seq) AS photo_status
   FROM chat_messages m
   LEFT JOIN users u ON u.id = m.sender_id
@@ -126,9 +133,11 @@ const MESSAGE_SELECT = `
   LEFT JOIN chat_messages q ON q.seq = m.reply_to
   LEFT JOIN users qu ON qu.id = q.sender_id`
 
-/** Reported messages are hidden from the player who reported them. */
-const NOT_REPORTED_BY = (param: string) =>
-  `NOT EXISTS (SELECT 1 FROM chat_reports r WHERE r.message_seq = m.seq AND r.reporter_id = ${param})`
+/** What one player sees: not the messages they reported or deleted for themselves, nor a chat's history before they deleted it. */
+const VISIBLE_TO = (param: string) =>
+  `NOT EXISTS (SELECT 1 FROM chat_reports r WHERE r.message_seq = m.seq AND r.reporter_id = ${param})
+   AND NOT EXISTS (SELECT 1 FROM chat_hidden h WHERE h.message_seq = m.seq AND h.user_id = ${param})
+   AND m.seq > COALESCE((SELECT v.cleared_seq FROM chat_members v WHERE v.chat_id = m.chat_id AND v.user_id = ${param}), 0)`
 
 /** A photo message's body (size) plus its public state: sent / opened / expired. Never the object key. */
 function photoBodyWithState(body: string, status: PhotoStatus): string {
@@ -235,16 +244,16 @@ export async function postSystemMessage(client: PoolClient, chatId: string, body
 
 // —— Player-facing ——
 
-async function isMember(chatId: string, userId: string) {
+export async function isMember(chatId: string, userId: string) {
   const found = await pool.query(`SELECT 1 FROM chat_members WHERE chat_id = $1 AND user_id = $2`, [chatId, userId])
   return (found.rowCount ?? 0) > 0
 }
 
 const UNREAD_SQL = `
   SELECT COUNT(*)::int FROM chat_messages m
-  WHERE m.chat_id = cm.chat_id AND m.seq > cm.last_read_seq
+  WHERE m.chat_id = cm.chat_id AND m.seq > cm.last_read_seq AND m.deleted_at IS NULL
     AND (m.sender_id IS NULL OR m.sender_id <> cm.user_id)
-    AND ${NOT_REPORTED_BY('cm.user_id')}`
+    AND ${VISIBLE_TO('cm.user_id')}`
 
 type PlayerRow = {
   user_id: string
@@ -293,9 +302,12 @@ export async function listChats(userId: string): Promise<ChatSummary[]> {
       unread: number
       last_seq: string | null
       last_seen_at: Date | null
+      pinned: boolean
+      blocked: boolean
     } & Partial<PlayerRow>
   >(
-    `SELECT c.id, c.kind, c.title, c.hostel_id, (${UNREAD_SQL}) AS unread, last.seq AS last_seq,
+    `SELECT c.id, c.kind, c.title, c.hostel_id, cm.pinned_at IS NOT NULL AS pinned,
+            EXISTS (SELECT 1 FROM player_blocks pb WHERE pb.blocker_id = cm.user_id AND pb.blocked_id = peer.user_id) AS blocked, (${UNREAD_SQL}) AS unread, last.seq AS last_seq,
             peer.user_id, peer.username, peer.display_name, peer.avatar_color, peer.avatar_emoji, peer.appearance, peer.is_support, peer.last_seen_at
      FROM chat_members cm
      JOIN chats c ON c.id = cm.chat_id
@@ -311,15 +323,15 @@ export async function listChats(userId: string): Promise<ChatSummary[]> {
        WHERE c.kind = 'direct' AND other.chat_id = c.id AND other.user_id <> cm.user_id
        LIMIT 1
      ) peer ON true
-     WHERE cm.user_id = $1 AND (c.kind = 'hostel' OR last.seq IS NOT NULL)
-     ORDER BY (c.kind = 'hostel') DESC, last.seq::bigint DESC NULLS LAST, c.created_at DESC
+     WHERE cm.user_id = $1 AND (c.kind = 'hostel' OR last.seq::bigint > cm.cleared_seq)
+     ORDER BY (c.kind = 'hostel') DESC, (cm.pinned_at IS NOT NULL) DESC, last.seq::bigint DESC NULLS LAST, c.created_at DESC
      LIMIT 100`,
     [userId],
   )
   const chats: ChatSummary[] = []
   for (const row of rows.rows) {
     const last = await pool.query<MessageRow>(
-      `${MESSAGE_SELECT} WHERE m.chat_id = $1 AND ${NOT_REPORTED_BY('$2')} ORDER BY m.seq DESC LIMIT 1`,
+      `${MESSAGE_SELECT} WHERE m.chat_id = $1 AND ${VISIBLE_TO('$2')} ORDER BY m.seq DESC LIMIT 1`,
       [row.id, userId],
     )
     const peer = row.kind === 'direct' && row.user_id ? toPlayerCard(row as PlayerRow) : null
@@ -330,7 +342,8 @@ export async function listChats(userId: string): Promise<ChatSummary[]> {
       hostelId: row.hostel_id,
       peer,
       peerLastSeen: peer && row.last_seen_at ? new Date(row.last_seen_at).toISOString() : null,
-      pinned: row.kind === 'hostel',
+      pinned: row.kind === 'hostel' || row.pinned,
+      blocked: row.blocked,
       unread: row.unread,
       lastMessage: last.rows[0] ? toMessage(last.rows[0], userId) : null,
     })
@@ -438,19 +451,19 @@ export async function getMessages(
   userId: string,
   chatId: string,
   cursor: { before?: number; after?: number; limit?: number },
-): Promise<{ ok: true; messages: ChatMessage[]; hasMore: boolean; receipts: ReceiptMarkers } | Fail> {
+): Promise<{ ok: true; messages: ChatMessage[]; hasMore: boolean; receipts: ReceiptMarkers; typing: PlayerCard[] } | Fail> {
   if (!(await isMember(chatId, userId))) return fail(403, 'NOT_MEMBER', 'Join this hostel to see its chat.')
   const limit = Math.min(Math.max(cursor.limit ?? CHAT_PAGE_SIZE, 1), CHAT_PAGE_SIZE)
 
   if (cursor.after != null) {
     const rows = await pool.query<MessageRow>(
-      `${MESSAGE_SELECT} WHERE m.chat_id = $1 AND m.seq > $2 AND ${NOT_REPORTED_BY('$3')}
+      `${MESSAGE_SELECT} WHERE m.chat_id = $1 AND m.seq > $2 AND ${VISIBLE_TO('$3')}
        ORDER BY m.seq ASC LIMIT 100`,
       [chatId, cursor.after, userId],
     )
     const messages = await toMessages(rows.rows, userId)
     await markDelivered(userId, chatId, messages.at(-1)?.id)
-    return { ok: true, messages, hasMore: false, receipts: await getReceipts(userId, chatId) }
+    return { ok: true, messages, hasMore: false, receipts: await getReceipts(userId, chatId), typing: await typingIn(userId, chatId) }
   }
 
   const params: unknown[] = [chatId, userId, limit + 1]
@@ -460,7 +473,7 @@ export async function getMessages(
     older = `AND m.seq < $4`
   }
   const rows = await pool.query<MessageRow>(
-    `${MESSAGE_SELECT} WHERE m.chat_id = $1 ${older} AND ${NOT_REPORTED_BY('$2')}
+    `${MESSAGE_SELECT} WHERE m.chat_id = $1 ${older} AND ${VISIBLE_TO('$2')}
      ORDER BY m.seq DESC LIMIT $3`,
     params,
   )
@@ -468,7 +481,27 @@ export async function getMessages(
   const page = rows.rows.slice(0, limit).reverse()
   const messages = await toMessages(page, userId)
   await markDelivered(userId, chatId, messages.at(-1)?.id)
-  return { ok: true, messages, hasMore, receipts: await getReceipts(userId, chatId) }
+  return { ok: true, messages, hasMore, receipts: await getReceipts(userId, chatId), typing: await typingIn(userId, chatId) }
+}
+
+/** The other players typing in this chat (at most 3). Only asks the database when someone is. */
+async function typingIn(userId: string, chatId: string): Promise<PlayerCard[]> {
+  const ids = typersIn(chatId, userId).slice(0, 3)
+  if (ids.length === 0) return []
+  const rows = await pool.query<PlayerRow>(
+    `SELECT u.id AS user_id, u.username, u.username AS display_name, u.is_support,
+            pp.avatar_color, pp.avatar_emoji,
+            (SELECT c.appearance FROM characters c WHERE c.user_id = u.id LIMIT 1) AS appearance
+     FROM users u LEFT JOIN player_profiles pp ON pp.user_id = u.id WHERE u.id = ANY($1)`,
+    [ids],
+  )
+  return rows.rows.map(toPlayerCard)
+}
+
+export async function noteTyping(userId: string, chatId: string, on: boolean): Promise<{ ok: true } | Fail> {
+  if (!(await isMember(chatId, userId))) return fail(403, 'NOT_MEMBER', 'You are not in this chat.')
+  setTyping(chatId, userId, on)
+  return { ok: true }
 }
 
 /** The viewer's app has fetched messages up to `seq` (the grey double tick for their senders). */
@@ -511,7 +544,7 @@ export async function getChatSync(
   userId: string,
   chatId: string,
   from: number,
-): Promise<{ ok: true; reactions: Record<string, ChatReaction[]>; receipts: ReceiptMarkers; photos: Record<string, string> } | Fail> {
+): Promise<{ ok: true; reactions: Record<string, ChatReaction[]>; receipts: ReceiptMarkers; photos: Record<string, string>; deleted: string[] } | Fail> {
   if (!(await isMember(chatId, userId))) return fail(403, 'NOT_MEMBER', 'You are not in this chat.')
   const seqs = await pool.query<{ seq: string }>(
     `SELECT seq::text AS seq FROM chat_messages WHERE chat_id = $1 AND seq >= $2 ORDER BY seq LIMIT 200`,
@@ -523,13 +556,17 @@ export async function getChatSync(
     [chatId, from],
   )
   const photos = Object.fromEntries(photoRows.rows.map((r) => [r.seq, publicPhotoState(r.status)]))
-  return { ok: true, reactions: Object.fromEntries(reactions), receipts: await getReceipts(userId, chatId), photos }
+  const gone = await pool.query<{ seq: string }>(
+    `SELECT seq::text AS seq FROM chat_messages WHERE chat_id = $1 AND seq >= $2 AND deleted_at IS NOT NULL ORDER BY seq DESC LIMIT 200`,
+    [chatId, from],
+  )
+  return { ok: true, reactions: Object.fromEntries(reactions), receipts: await getReceipts(userId, chatId), photos, deleted: gone.rows.map((r) => r.seq) }
 }
 
 /** Set (or replace) your one reaction on a message. Members only; not on system / nudge lines. */
 export async function setReaction(userId: string, seq: number, emoji: string): Promise<{ ok: true; reactions: ChatReaction[] } | Fail> {
   if (!isReactionEmoji(emoji)) return fail(400, 'BAD_EMOJI', 'Pick one of the reactions.')
-  const found = await pool.query<{ chat_id: string; kind: string }>(`SELECT chat_id, kind FROM chat_messages WHERE seq = $1`, [seq])
+  const found = await pool.query<{ chat_id: string; kind: string }>(`SELECT chat_id, CASE WHEN deleted_at IS NOT NULL THEN 'deleted' ELSE kind END AS kind FROM chat_messages WHERE seq = $1`, [seq])
   const message = found.rows[0]
   if (!message || !(await isMember(message.chat_id, userId))) return fail(404, 'NOT_FOUND', 'Message not found.')
   if (!canInteractWith(message.kind)) return fail(400, 'NOT_REACTABLE', 'You can’t react to that.')
@@ -550,6 +587,20 @@ export async function clearReaction(userId: string, seq: number): Promise<{ ok: 
   return { ok: true, reactions: (await loadReactions([String(seq)])).get(String(seq)) ?? [] }
 }
 
+/** Blocking works both ways: neither player can message the other in their direct chat. */
+async function blockedFail(userId: string, chatId: string): Promise<Fail | null> {
+  const found = await pool.query<{ mine: boolean }>(
+    `SELECT b.blocker_id = $2 AS mine FROM chats c
+     JOIN chat_members other ON other.chat_id = c.id AND other.user_id <> $2
+     JOIN player_blocks b ON (b.blocker_id = $2 AND b.blocked_id = other.user_id) OR (b.blocker_id = other.user_id AND b.blocked_id = $2)
+     WHERE c.id = $1 AND c.kind = 'direct' ORDER BY mine DESC LIMIT 1`,
+    [chatId, userId],
+  )
+  const row = found.rows[0]
+  if (!row) return null
+  return fail(403, 'BLOCKED', row.mine ? 'You blocked this player. Unblock them to send a message.' : 'You can’t message this player.')
+}
+
 async function chatKindOf(chatId: string) {
   const found = await pool.query<{ kind: 'hostel' | 'direct' }>(`SELECT kind FROM chats WHERE id = $1`, [chatId])
   return found.rows[0]?.kind ?? null
@@ -568,6 +619,7 @@ async function insertMessage(
     [chatId, userId, kind, body, replyTo],
   )
   const seq = inserted.rows[0]!.seq
+  setTyping(chatId, userId, false)
   await client.query(
     `UPDATE chat_members SET last_read_seq = GREATEST(last_read_seq, $3), last_delivered_seq = GREATEST(last_delivered_seq, $3)
      WHERE chat_id = $1 AND user_id = $2`,
@@ -596,8 +648,10 @@ export async function sendMessage(
     }
   }
   if (!(await isMember(chatId, userId))) return fail(403, 'NOT_MEMBER', 'Join this hostel to chat.')
+  const blocked = await blockedFail(userId, chatId)
+  if (blocked) return blocked
   if (replyTo != null) {
-    const original = await pool.query<{ chat_id: string; kind: string }>(`SELECT chat_id, kind FROM chat_messages WHERE seq = $1`, [replyTo])
+    const original = await pool.query<{ chat_id: string; kind: string }>(`SELECT chat_id, CASE WHEN deleted_at IS NOT NULL THEN 'deleted' ELSE kind END AS kind FROM chat_messages WHERE seq = $1`, [replyTo])
     const problem = replyError(original.rows[0], chatId)
     if (problem) return fail(400, 'BAD_REPLY', problem)
   }
@@ -648,8 +702,10 @@ export async function sendVoice(
   if (!audio.length || audio.length > VOICE_MAX_BYTES) return fail(400, 'BAD_AUDIO', 'That voice note is too long.')
   if (!Number.isFinite(ms) || ms < VOICE_MIN_MS) return fail(400, 'TOO_SHORT', 'Hold the mic a little longer.')
   if (!(await isMember(chatId, userId))) return fail(403, 'NOT_MEMBER', 'Join this hostel to chat.')
+  const blocked = await blockedFail(userId, chatId)
+  if (blocked) return blocked
   if (replyTo != null) {
-    const original = await pool.query<{ chat_id: string; kind: string }>(`SELECT chat_id, kind FROM chat_messages WHERE seq = $1`, [replyTo])
+    const original = await pool.query<{ chat_id: string; kind: string }>(`SELECT chat_id, CASE WHEN deleted_at IS NOT NULL THEN 'deleted' ELSE kind END AS kind FROM chat_messages WHERE seq = $1`, [replyTo])
     const problem = replyError(original.rows[0], chatId)
     if (problem) return fail(400, 'BAD_REPLY', problem)
   }
@@ -680,7 +736,7 @@ export async function voiceAudioFor(
 ): Promise<{ ok: true; audio: Buffer; contentType: string } | Fail> {
   if (!/^\d{1,18}$/.test(seq)) return fail(404, 'NOT_FOUND', 'Voice note not found.')
   const row = await pool.query<{ chat_id: string; kind: string; body: string }>(
-    `SELECT chat_id, kind, body FROM chat_messages WHERE seq = $1`,
+    `SELECT chat_id, kind, body FROM chat_messages WHERE seq = $1 AND deleted_at IS NULL`,
     [seq],
   )
   const msg = row.rows[0]
@@ -700,7 +756,7 @@ export async function voiceAudioFor(
 export async function voiceLinkFor(userId: string, seq: string): Promise<{ ok: true; url: string | null; expiresIn: number } | Fail> {
   if (!/^\d{1,18}$/.test(seq)) return fail(404, 'NOT_FOUND', 'Voice note not found.')
   const row = await pool.query<{ chat_id: string; kind: string; body: string }>(
-    `SELECT chat_id, kind, body FROM chat_messages WHERE seq = $1`,
+    `SELECT chat_id, kind, body FROM chat_messages WHERE seq = $1 AND deleted_at IS NULL`,
     [seq],
   )
   const msg = row.rows[0]
@@ -749,6 +805,8 @@ export async function sendMoney(
   }
   if ((await chatKindOf(chatId)) !== 'direct') return fail(400, 'DIRECT_ONLY', 'You can only send money in a one-to-one chat.')
   if (!(await isMember(chatId, userId))) return fail(403, 'NOT_MEMBER', 'You are not in this chat.')
+  const blocked = await blockedFail(userId, chatId)
+  if (blocked) return blocked
   if (await peerIsSupport(chatId, userId)) return fail(403, 'SUPPORT_NO', SUPPORT_NO)
 
   const senderIsSupport = (await pool.query(`SELECT 1 FROM users WHERE id = $1 AND is_support`, [userId])).rows.length > 0
@@ -931,6 +989,8 @@ export async function sendPhoto(
   if (!kind || !data.length || data.length > PHOTO_MAX_BYTES) return fail(400, 'BAD_PHOTO', 'That photo can’t be sent.')
   if ((await chatKindOf(chatId)) !== 'direct') return fail(400, 'DIRECT_ONLY', 'Photos can only be sent in a one-to-one chat.')
   if (!(await isMember(chatId, userId))) return fail(403, 'NOT_MEMBER', 'You are not in this chat.')
+  const blocked = await blockedFail(userId, chatId)
+  if (blocked) return blocked
   if (await peerIsSupport(chatId, userId)) return fail(403, 'SUPPORT_NO', SUPPORT_NO)
   const recent = await pool.query<{ n: number }>(
     `SELECT COUNT(*)::int AS n FROM chat_messages WHERE sender_id = $1 AND created_at > NOW() - INTERVAL '1 minute'`,

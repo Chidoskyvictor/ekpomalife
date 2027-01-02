@@ -3,7 +3,7 @@
   flex: 1;
   flex-direction: column;
   min-height: 0;
-  background: var(--paper);
+  background: var(--app-foot, var(--paper));
   color: var(--ink);
   /* Sits under the status bar now — square top so it meets it cleanly */
   border-radius: 0;

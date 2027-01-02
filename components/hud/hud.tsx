@@ -3,7 +3,8 @@
 import { useUpdateAvailable } from '@/lib/game/update-check'
 import { setPhoneOpenFlag } from '@/lib/game/phone-open'
 import { BackgroundNotifications } from './background-notifications'
-import { SettingsMenu } from './settings-menu'
+import { TopPanel } from './top-panel'
+import { useMissionsSeen } from './use-missions-seen'
 import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useMemo, useState } from 'react'
 import { BuySheet } from '@/components/hud/buy-sheet'
@@ -63,6 +64,7 @@ import { MessageChip } from '@/components/hud/message-chip'
 import { coachSignal, requestTip } from '@/lib/game/coach-api'
 import { SazzaLive } from '@/components/hud/sazza-live'
 import { OPEN_BANK_EVENT } from '@/lib/game/open-bank'
+import { EmailReward } from '@/components/hud/email-reward'
 import { GiftNotice } from '@/components/hud/gift-notice'
 
 export function Hud() {
@@ -78,7 +80,11 @@ export function Hud() {
   }, [phoneOpen])
   const [buyOpen, setBuyOpen] = useState(false)
   const [missionsOpen, setMissionsOpen] = useState(false)
+  // Phones: the panel that drops down from the middle of the top bar
+  const [panelOpen, setPanelOpen] = useState(false)
+  const [hudRoot, setHudRoot] = useState<HTMLDivElement | null>(null)
   const missionsView = useMissions(!isGuest && Boolean(state))
+  const missionsFresh = useMissionsSeen(missionsView, missionsOpen || panelOpen)
   const [topUpOpen, setTopUpOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
@@ -129,8 +135,8 @@ export function Hud() {
     if (phoneOpen) coachSignal('phone-open')
   }, [phoneOpen])
   useEffect(() => {
-    if (missionsOpen) coachSignal('missions-open')
-  }, [missionsOpen])
+    if (missionsOpen || panelOpen) coachSignal('missions-open')
+  }, [missionsOpen, panelOpen])
   useEffect(() => {
     if (homeBuy.active) requestTip('buy-mode')
   }, [homeBuy.active])
@@ -270,7 +276,7 @@ export function Hud() {
             <TopBar />
           </div>
           {/* Like Lagos Life: small white pills, one centred row under the top bar */}
-          <div className="pointer-events-auto mt-2 flex justify-center px-3">
+          <div className="pointer-events-auto mt-3 flex justify-center px-3">
             <LoginExplore />
           </div>
         </div>
@@ -293,35 +299,32 @@ export function Hud() {
 
   return (
     <div
-      className={cn(hudStyles.root, lowPerf && hudStyles.lowPerf)}
+      ref={setHudRoot}
+      className={cn(hudStyles.root, lowPerf && hudStyles.lowPerf, panelOpen && hudStyles.raised)}
       aria-busy={cashLoading || undefined}
     >
       {/* Your own car's street view: under every other HUD layer, over the map */}
       {driving ? <StreetDrive /> : null}
       {/* Buy mode has its own top pills (wallet, turn, exit), so the status bar steps aside */}
-      <div className={`${styles.safe} absolute inset-x-0 top-0`} hidden={aside}>
+      <div className={`${styles.safe} ${styles.top} absolute inset-x-0 top-0`} data-lit={panelOpen || undefined} hidden={aside}>
         <div className={styles.topWrap}>
           <StatusBar
             state={state}
             cashLoading={cashLoading}
             onShop={() => setTopUpOpen(true)}
             onRetry={bootError ? retryBoot : undefined}
-            onMood={() => openProfile('needs')}
+            panel={{ open: panelOpen, fresh: missionsFresh, onToggle: () => setPanelOpen((v) => !v) }}
           />
         </div>
         {/* Today's missions: slim pill under the status bar, its own row so it never covers other HUD buttons */}
         {missionsRow ? (
           <div className={styles.missionRow}>
             <MissionsPill view={missionsRow} onOpen={() => setMissionsOpen(true)} />
-            {/* Settings shares this row, so the row below only exists while you are doing something */}
-            <SettingsMenu inline />
           </div>
         ) : null}
         {/* What you're doing and what's next (Sims-style tiles): fills up, ✕ cancels */}
         <div className={styles.activityRow} style={driving ? { display: "none" } : undefined}>
           <ActionTiles />
-          {/* Phones only: Music, Sound and map labels (desktop keeps the icons in the top bar) */}
-          {!phoneOpen && !missionsRow ? <SettingsMenu /> : null}
         </div>
         {/* At a school building: level, CGPA, exam prep and today's classes */}
         {/* Only inside the class itself, not on the map after you walk out */}
@@ -339,6 +342,8 @@ export function Hud() {
       <SazzaLive />
       {/* Money Ekpoma Life sent you (e.g. sorry for the downtime): once, after Welcome back */}
       <GiftNotice />
+      {/* An ICT challenge reward waiting for a confirmed email */}
+      <EmailReward />
       {hasPhone && !aside ? <MessageChip unread={chatUnread} hidden={phoneOpen || buyOpen} /> : null}
       {!guest && hasPhone ? <BackgroundNotifications chatUnread={chatUnread} challenges={challenges.incoming.length} /> : null}
       <ChallengePopup incoming={challenges.incoming} hidden={phoneOpen} onDone={() => void challenges.reload()} />
@@ -386,6 +391,7 @@ export function Hud() {
       <MarketHubSheet hidden={mapSheetHidden} />
       <HouseSheet hidden={mapSheetHidden} />
       <MissionsSheet open={missionsOpen && !phoneOpen} onClose={() => setMissionsOpen(false)} />
+      <TopPanel open={panelOpen && !phoneOpen && !aside} root={hudRoot} onClose={() => setPanelOpen(false)} onMissions={() => setMissionsOpen(true)} />
       <BuySheet
         open={buyOpen}
         onOpenChange={(open) => {

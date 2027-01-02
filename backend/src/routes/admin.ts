@@ -8,6 +8,7 @@ import { listGameChatReports } from '../game/game-chat.js'
 import { listDisputes, resolveDispute, setGigHidden } from '../game/gigs.js'
 import { adminAnonAction, listAnonReports } from '../game/anonymous.js'
 import { adminBanHost, adminEndSpace, listSpaceReports, type SpacesFail } from '../game/spaces.js'
+import { decideHeld, ictOverview } from '../game/ict-rewards.js'
 import {
   adminDeletePost,
   adminHide,
@@ -221,6 +222,20 @@ export async function adminRoutes(app: FastifyInstance) {
   })
 
   // Gigs: disputed jobs (money stays held until an admin decides) and player reports
+  // ICT challenges: the numbers, and payouts waiting for a look
+  app.get('/admin/ict', rate(60), async (request, reply) => {
+    if (!(await requireAdmin(request, reply))) return
+    return reply.send(await ictOverview())
+  })
+
+  app.post('/admin/ict/rewards/:id/:decision', rate(30), async (request, reply) => {
+    if (!(await requireAdmin(request, reply))) return
+    const params = idParam.extend({ decision: z.enum(['pay', 'refuse']) }).safeParse(request.params)
+    if (!params.success) return reply.code(400).send({ ok: false, error: 'Bad request.' })
+    const result = await decideHeld(params.data.id, params.data.decision === 'pay')
+    return result.ok ? reply.send(result) : reply.code(result.status).send({ ok: false, error: result.error })
+  })
+
   app.get('/admin/gigs/disputes', rate(30), async (request, reply) => {
     if (!(await requireAdmin(request, reply))) return
     return reply.send(await listDisputes())

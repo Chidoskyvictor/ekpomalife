@@ -427,7 +427,7 @@
 /* Visiting someone's room */
 .visitBanner {
   position: absolute;
-  top: calc(env(safe-area-inset-top, 0px) + 76px);
+  top: calc(env(safe-area-inset-top, 0px) + 114px);
   left: 50%;
   z-index: 30;
   display: flex;

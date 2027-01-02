@@ -1,0 +1,191 @@
+/* Motion for Messages. Transform and opacity only, so it stays smooth on a small phone. */
+.page {
+  /* A press that gives, and settles with a little bounce */
+  --spring: linear(0, 0.36 9%, 0.8 19%, 1.04 29%, 1.09 38%, 1.05 50%, 0.99 66%, 1);
+  overflow: hidden;
+}
+
+/* Pages (the strip and the sheet; menus over them have their own way in): the sheet slides the way you're going, the strip follows lighter */
+.page > :nth-child(-n + 2) {
+  animation: pageIn 340ms var(--ease-ui) backwards;
+}
+
+.page > :first-child {
+  --shift: 14px;
+}
+
+.page[data-way='back'] > :nth-child(-n + 2) {
+  --dir: -1;
+}
+
+.page[data-way=''] > :nth-child(-n + 2) {
+  animation: none;
+}
+
+@keyframes pageIn {
+  from {
+    opacity: 0;
+    transform: translateX(calc(var(--shift, 44px) * var(--dir, 1)));
+  }
+}
+
+/* Every button gives under the finger */
+.page button {
+  transition:
+    transform 460ms var(--spring),
+    background-color 160ms ease,
+    border-color 160ms ease,
+    opacity 160ms ease;
+}
+
+.page button:active:not(:disabled) {
+  transform: scale(0.9);
+  transition-duration: 70ms;
+}
+
+/* Wide ones give less, or they look like they shrink */
+.page [role='menuitem']:active:not(:disabled),
+.page .row:active:not(:disabled) {
+  transform: scale(0.975);
+}
+
+/* Lists arrive one after another */
+.row {
+  animation: rowIn 380ms var(--ease-ui) backwards;
+}
+
+.row:nth-child(2) {
+  animation-delay: 35ms;
+}
+.row:nth-child(3) {
+  animation-delay: 70ms;
+}
+.row:nth-child(4) {
+  animation-delay: 105ms;
+}
+.row:nth-child(5) {
+  animation-delay: 140ms;
+}
+.row:nth-child(6) {
+  animation-delay: 175ms;
+}
+.row:nth-child(n + 7) {
+  animation-delay: 210ms;
+}
+
+@keyframes rowIn {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+
+/* A new message springs out of where it came from: yours from the message box, theirs from the side */
+.fresh {
+  transform-origin: 0 100%;
+  animation: bubbleIn 460ms var(--spring) backwards;
+}
+
+.freshMine {
+  --from: translate(18px, 34px) scale(0.7);
+  transform-origin: 100% 100%;
+}
+
+@keyframes bubbleIn {
+  from {
+    opacity: 0;
+    transform: var(--from, translate(-10px, 14px) scale(0.72));
+  }
+}
+
+/* Small things that appear: counts, reactions, typing dots, the send arrow */
+.pop {
+  animation: popIn 440ms var(--spring) backwards;
+}
+
+@keyframes popIn {
+  from {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+}
+
+.swap > svg {
+  animation: swapIn 380ms var(--spring) backwards;
+}
+
+@keyframes swapIn {
+  from {
+    opacity: 0;
+    transform: rotate(-70deg) scale(0.3);
+  }
+}
+
+/* The menu opens out of its button, its rows right behind it */
+.menu {
+  transform-origin: calc(100% - 16px) -6px;
+  animation: menuIn 300ms var(--ease-ui) backwards;
+}
+
+.menu > button {
+  animation: rowIn 320ms var(--ease-ui) backwards;
+}
+
+.menu > button:nth-child(2) {
+  animation-delay: 30ms;
+}
+.menu > button:nth-child(3) {
+  animation-delay: 60ms;
+}
+.menu > button:nth-child(4) {
+  animation-delay: 90ms;
+}
+.menu > button:nth-child(n + 5) {
+  animation-delay: 120ms;
+}
+
+@keyframes menuIn {
+  from {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+}
+
+/* They're really there: a soft pulse round the green dot */
+.live::after {
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  background: #22c55e;
+  content: '';
+  animation: livePulse 2.2s ease-out infinite;
+}
+
+@keyframes livePulse {
+  from {
+    opacity: 0.55;
+    transform: scale(0.8);
+  }
+  70%,
+  to {
+    opacity: 0;
+    transform: scale(2.1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page > :nth-child(-n + 2),
+  .row,
+  .fresh,
+  .pop,
+  .swap > svg,
+  .menu,
+  .menu > button,
+  .live::after {
+    animation: none;
+  }
+
+  .page button {
+    transition: none;
+  }
+}

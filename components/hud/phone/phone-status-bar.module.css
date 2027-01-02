@@ -18,7 +18,9 @@
 
 /* App open: the status bar is part of the app — same plain white, no seam under the island */
 .statusBarOnApp {
-  background: var(--paper);
+  background: var(--app-bg, var(--paper));
+  /* Hides the hairline a scaled phone can show where the app starts */
+  box-shadow: 0 1px 0 var(--app-bg, var(--paper));
   color: var(--ink);
 }
 

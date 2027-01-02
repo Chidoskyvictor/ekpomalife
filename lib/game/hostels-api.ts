@@ -22,7 +22,7 @@ export type ChatMessage = {
   id: string
   chatId: string
   /** sticker: body = sticker id · invite: body = host username · visit: body = visited username · money: body = naira amount · game: body = JSON {matchId, game, stake} */
-  kind: 'text' | 'system' | 'sticker' | 'invite' | 'visit' | 'money' | 'game' | 'nudge' | 'bae' | 'voice' | 'photo'
+  kind: 'text' | 'system' | 'sticker' | 'invite' | 'visit' | 'money' | 'game' | 'nudge' | 'bae' | 'voice' | 'photo' | 'deleted'
   body: string
   createdAt: string
   sender: ChatSender | null
@@ -51,6 +51,8 @@ export type ChatSummary = {
   /** When the other player in a direct chat was last active (online = within 5 minutes). */
   peerLastSeen?: string | null
   pinned: boolean
+  /** You blocked the other player (direct chats). */
+  blocked?: boolean
   unread: number
   lastMessage: ChatMessage | null
 }
@@ -114,9 +116,28 @@ export function fetchMessages(chatId: string, cursor: { before?: string; after?:
   if (cursor.before) query.set('before', cursor.before)
   if (cursor.after) query.set('after', cursor.after)
   const qs = query.toString()
-  return apiGet<{ ok: true; messages: ChatMessage[]; hasMore: boolean; receipts?: ReceiptMarkers }>(
+  return apiGet<{ ok: true; messages: ChatMessage[]; hasMore: boolean; receipts?: ReceiptMarkers; typing?: PlayerCard[] }>(
     `/chats/${encodeURIComponent(chatId)}/messages${qs ? `?${qs}` : ''}`,
   )
+}
+
+/** For you only, or for everyone (your own messages, within 2 days). */
+export function deleteChatMessage(messageId: string, scope: 'me' | 'everyone') {
+  return apiPost<{ ok: true }>(`/chats/messages/${encodeURIComponent(messageId)}/delete`, { scope })
+}
+
+/** Delete a whole chat from your side; the other player keeps theirs. */
+export function clearChat(chatId: string) {
+  return apiPost<{ ok: true }>(`/chats/${encodeURIComponent(chatId)}/clear`, {})
+}
+
+export function pinChat(chatId: string, on: boolean) {
+  return apiPost<{ ok: true }>(`/chats/${encodeURIComponent(chatId)}/pin`, { on })
+}
+
+/** Tell the others in the chat you are (or are no longer) typing. */
+export function sendTyping(chatId: string, on: boolean) {
+  return apiPost<{ ok: true }>(`/chats/${encodeURIComponent(chatId)}/typing`, { on })
 }
 
 export function sendChatMessage(
@@ -134,7 +155,7 @@ export function sendChatMessage(
 
 /** Reactions on messages from `from` on, plus the tick markers (polled while a chat is open). */
 export function fetchChatSync(chatId: string, from: string) {
-  return apiGet<{ ok: true; reactions: Record<string, ChatReaction[]>; receipts: ReceiptMarkers; photos?: Record<string, string> }>(
+  return apiGet<{ ok: true; reactions: Record<string, ChatReaction[]>; receipts: ReceiptMarkers; photos?: Record<string, string>; deleted?: string[] }>(
     `/chats/${encodeURIComponent(chatId)}/sync?from=${encodeURIComponent(from)}`,
   )
 }

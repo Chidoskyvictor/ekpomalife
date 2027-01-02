@@ -67,4 +67,15 @@
   min-width: 0;
   align-items: center;
   gap: 8px;
+  margin-top: 12px;
+}
+
+/* The drop-down panel is open: the bar stays lit above its scrim */
+.top[data-lit] {
+  z-index: calc(var(--z-drawer) + 1);
+}
+
+/* The panel shows the same missions */
+.top[data-lit] .missionRow {
+  visibility: hidden;
 }

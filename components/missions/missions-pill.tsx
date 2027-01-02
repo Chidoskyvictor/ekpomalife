@@ -1,17 +1,20 @@
 'use client'
 
-import { ChevronDown, ChevronUp } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { useGame } from '@/hooks/use-game'
-import { getPlace } from '@/lib/game/places'
 import type { MissionsView } from '@/lib/game/missions-api'
 import { pushNavigation } from '@/lib/navigation/safe-nav'
+import { MissionRing } from './mission-ring'
+import { missionWhere, untilLabel } from './use-mission-actions'
 import styles from './missions.module.css'
 
 const KEY = 'ekpoma-missions-pill-collapsed'
 
-/** Slim pill under the status bar: the next unfinished mission and a Go button; the chevron collapses it. */
+/**
+ * Your next mission, on the map: a ring that fills as you finish today's missions, what to do, where,
+ * and Go. Tap the words for all of them; tap the ring to fold it away to just the ring.
+ */
 export function MissionsPill({ view, onOpen }: { view: MissionsView; onOpen: () => void }) {
   const router = useRouter()
   const { select } = useGame()
@@ -26,32 +29,17 @@ export function MissionsPill({ view, onOpen }: { view: MissionsView; onOpen: () 
   }, [])
 
   const toggle = () => {
-    setCollapsed((c) => {
-      try {
-        window.localStorage.setItem(KEY, c ? '0' : '1')
-      } catch {
-        /* ignore */
-      }
-      return !c
-    })
+    setCollapsed(!collapsed)
+    try {
+      window.localStorage.setItem(KEY, collapsed ? '0' : '1')
+    } catch {
+      /* ignore */
+    }
   }
 
   const next = view.missions.find((m) => !m.done)
   const total = view.missions.length
-  const count = `${view.doneCount}/${total}`
-
-  if (collapsed) {
-    return (
-      <div className={styles.topPill}>
-        <button type="button" className={styles.topText} data-coach="missions" aria-label={`Today's missions: ${count} done. Open`} onClick={onOpen}>
-          🎯 {count}
-        </button>
-        <button type="button" className={styles.topChevron} aria-label="Show mission" aria-expanded="false" onClick={toggle}>
-          <ChevronDown size={16} aria-hidden="true" />
-        </button>
-      </div>
-    )
-  }
+  const count = `${view.doneCount} of ${total} done`
 
   const go = () => {
     const place = next?.places[0]
@@ -65,26 +53,39 @@ export function MissionsPill({ view, onOpen }: { view: MissionsView; onOpen: () 
   }
 
   return (
-    <div className={`${styles.topPill} ${styles.topPillOpen}`}>
-      <button type="button" className={styles.topText} data-coach="missions" onClick={onOpen} aria-label="Open today's missions">
-        {next ? (
-          <>
-            {next.emoji} {next.title}
-            {next.auto ? '' : ` · ${getPlace(next.places[0])?.label ?? ''}`}
-          </>
-        ) : (
-          '🎁 All missions done'
-        )}{' '}
-        <span className={styles.topCount}>{count}</span>
+    <div className={`${styles.field} ${collapsed ? styles.fieldFolded : ''}`}>
+      <button
+        type="button"
+        className={styles.fieldRing}
+        aria-label={`Today's missions: ${count}. ${collapsed ? 'Show' : 'Fold away'}`}
+        aria-expanded={!collapsed}
+        onClick={toggle}
+      >
+        <MissionRing done={view.doneCount} total={total}>
+          {next ? next.emoji : '🎁'}
+        </MissionRing>
       </button>
-      {next ? (
-        <button type="button" className={styles.topGo} onClick={go}>
-          Go
-        </button>
-      ) : null}
-      <button type="button" className={styles.topChevron} aria-label="Hide mission" aria-expanded="true" onClick={toggle}>
-        <ChevronUp size={16} aria-hidden="true" />
-      </button>
+      {collapsed ? null : (
+        <>
+          <button type="button" className={styles.fieldText} data-coach="missions" aria-label={`${next ? next.title : 'All missions done'}. Open today's missions`} onClick={onOpen}>
+            <span className={styles.fieldTitle}>{next ? next.title : 'All done today'}</span>
+            <span className={styles.fieldSub}>
+              {next ? (
+                <>
+                  <b>+₦{next.reward.toLocaleString()}</b> · {missionWhere(next)}
+                </>
+              ) : (
+                `New ones in ${untilLabel(view.resetsAt - Date.now())}`
+              )}
+            </span>
+          </button>
+          {next ? (
+            <button type="button" className={styles.fieldGo} onClick={go}>
+              Go
+            </button>
+          ) : null}
+        </>
+      )}
     </div>
   )
 }

@@ -84,6 +84,8 @@ const envSchema = z.object({
     (value) => (value == null || value === '' ? (isProd ? 'https://ekpomalife.app' : 'http://localhost:3000') : value),
     z.string().url(),
   ),
+  /** Exam season at the ICT: shared exams say "Challenge week" up to and including this Lagos day (YYYY-MM-DD). Unset = off. */
+  CHALLENGE_WEEK_UNTIL: z.preprocess(emptyToUndefined, z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()),
   PHONE_FREE_FOR_ALL: z.preprocess((value) => value !== 'false' && value !== '0', z.boolean()),
 })
 

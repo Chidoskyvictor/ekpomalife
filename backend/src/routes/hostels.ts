@@ -13,6 +13,7 @@ import {
   getMessages,
   listChats,
   markRead,
+  noteTyping,
   openDirectChat,
   reportMessage,
   searchPlayers,
@@ -27,6 +28,7 @@ import {
   voiceLinkFor,
   unreadTotal,
 } from '../game/chat.js'
+import { clearChat, deleteForEveryone, hideMessage, pinChat } from '../game/chat-delete.js'
 import { HOSTEL_NAME_MAX } from '../game/hostel-names.js'
 import { PHOTO_MAX_BYTES } from '../game/photo-rules.js'
 import { VOICE_MAX_BYTES } from '../game/voice-rules.js'
@@ -56,6 +58,8 @@ const voiceSchema = z.object({
   peaks: z.string().max(400).default(''),
   replyTo: z.coerce.number().int().positive().optional(),
 })
+const onSchema = z.object({ on: z.boolean() })
+const deleteSchema = z.object({ scope: z.enum(['me', 'everyone']) })
 const syncSchema = z.object({ from: z.coerce.number().int().min(0).default(0) })
 const prefsSchema = z.object({ readReceipts: z.boolean() })
 const moneySchema = z.object({ amount: z.coerce.number().int() })
@@ -163,7 +167,19 @@ export async function hostelRoutes(app: FastifyInstance) {
     if (!parsed.success) return reply.code(400).send({ ok: false, error: 'Bad page.' })
     const result = await getMessages(user.id, id, parsed.data)
     if (!result.ok) return fail(reply, result)
-    return reply.send({ ok: true, messages: result.messages, hasMore: result.hasMore, receipts: result.receipts })
+    return reply.send({ ok: true, messages: result.messages, hasMore: result.hasMore, receipts: result.receipts, typing: result.typing })
+  })
+
+  // "… is typing": the app pings every few seconds while the player types, and once when they stop
+  app.post('/chats/:id/typing', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (request, reply) => {
+    const user = await getSessionUser(request)
+    if (!user) return notLoggedIn(reply)
+    const { id } = request.params as { id: string }
+    const parsed = onSchema.safeParse(request.body)
+    if (!parsed.success) return reply.code(400).send({ ok: false, error: 'Bad request.' })
+    const result = await noteTyping(user.id, id, parsed.data.on)
+    if (!result.ok) return fail(reply, result)
+    return reply.send({ ok: true })
   })
 
   app.post('/chats/:id/messages', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request, reply) => {
@@ -305,7 +321,7 @@ export async function hostelRoutes(app: FastifyInstance) {
     if (!parsed.success) return reply.code(400).send({ ok: false, error: 'Bad request.' })
     const result = await getChatSync(user.id, id, parsed.data.from)
     if (!result.ok) return fail(reply, result)
-    return reply.send({ ok: true, reactions: result.reactions, receipts: result.receipts })
+    return reply.send({ ok: true, reactions: result.reactions, receipts: result.receipts, photos: result.photos, deleted: result.deleted })
   })
 
   // One reaction per player per message: PUT sets or replaces it, POST .../clear removes it (no DELETE: the CORS list has none)
@@ -345,6 +361,37 @@ export async function hostelRoutes(app: FastifyInstance) {
     if (!parsed.success) return reply.code(400).send({ ok: false, error: 'Bad setting.' })
     await setReadReceiptsPref(user.id, parsed.data.readReceipts)
     return reply.send({ ok: true, readReceipts: parsed.data.readReceipts })
+  })
+
+  // Delete a message for you, or for everyone (your own, within 2 days)
+  app.post('/chats/messages/:seq/delete', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (request, reply) => {
+    const user = await getSessionUser(request)
+    if (!user) return notLoggedIn(reply)
+    const seq = Number((request.params as { seq: string }).seq)
+    const parsed = deleteSchema.safeParse(request.body)
+    if (!Number.isInteger(seq) || seq <= 0 || !parsed.success) return reply.code(400).send({ ok: false, error: 'Bad message.' })
+    const result = parsed.data.scope === 'everyone' ? await deleteForEveryone(user.id, seq) : await hideMessage(user.id, seq)
+    if (!result.ok) return fail(reply, result)
+    return reply.send({ ok: true })
+  })
+
+  // Delete a whole chat from your side only
+  app.post('/chats/:id/clear', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request, reply) => {
+    const user = await getSessionUser(request)
+    if (!user) return notLoggedIn(reply)
+    const result = await clearChat(user.id, (request.params as { id: string }).id)
+    if (!result.ok) return fail(reply, result)
+    return reply.send({ ok: true })
+  })
+
+  app.post('/chats/:id/pin', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request, reply) => {
+    const user = await getSessionUser(request)
+    if (!user) return notLoggedIn(reply)
+    const parsed = onSchema.safeParse(request.body)
+    if (!parsed.success) return reply.code(400).send({ ok: false, error: 'Bad request.' })
+    const result = await pinChat(user.id, (request.params as { id: string }).id, parsed.data.on)
+    if (!result.ok) return fail(reply, result)
+    return reply.send({ ok: true })
   })
 
   app.post('/chats/:id/read', async (request, reply) => {

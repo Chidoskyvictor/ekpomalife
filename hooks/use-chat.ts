@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   clearMessageReaction,
+  deleteChatMessage,
   fetchChatSync,
   fetchMessages,
   reactToMessage,
@@ -12,14 +13,20 @@ import {
   sendChatVoice,
   sendChatPhoto,
   sendChatMoney,
+  sendTyping,
   type ChatMessage,
+  type PlayerCard,
   type ReceiptMarkers,
 } from '@/lib/game/hostels-api'
 import { refreshChatUnread } from './use-chat-unread'
 import { playSfx } from '@/lib/audio/sfx'
 
-/** New messages are fetched this often while the chat is open (no polling when closed). */
+/** New messages are fetched this often while the chat is open (no polling when closed)… */
 const POLL_MS = 4000
+/** …and twice as often for a minute after anything happens, so a reply and "typing" show up quickly. */
+const LIVE_MS = 60_000
+/** While you type, the others are told this often (the server forgets after 6 s). */
+const TYPING_PING_MS = 3000
 
 function mergeById(current: ChatMessage[], incoming: ChatMessage[]) {
   const seen = new Set(current.map((m) => m.id))
@@ -29,6 +36,28 @@ function mergeById(current: ChatMessage[], incoming: ChatMessage[]) {
 
 /** Last page seen per chat (this visit): reopening a chat shows it at once while it refreshes. */
 const recent = new Map<string, { messages: ChatMessage[]; hasMore: boolean }>()
+
+/** You deleted this chat: don't flash its old messages when it is opened again. */
+export const forgetChat = (chatId: string) => void recent.delete(chatId)
+
+/** Messages deleted for everyone turn into a "message deleted" line, also inside replies that quote them. */
+function applyDeleted(current: ChatMessage[], ids: string[] | undefined) {
+  if (!ids?.length) return current
+  const gone = new Set(ids)
+  let changed = false
+  const next = current.map((m) => {
+    const self = gone.has(m.id) && m.kind !== 'deleted'
+    const quoted = m.replyTo && gone.has(m.replyTo.id) && m.replyTo.kind !== 'deleted'
+    if (!self && !quoted) return m
+    changed = true
+    return {
+      ...m,
+      ...(self ? { kind: 'deleted' as const, body: '', replyTo: null, reactions: [] } : {}),
+      ...(quoted && !self ? { replyTo: { ...m.replyTo!, kind: 'deleted' as const, text: 'Deleted message' } } : {}),
+    }
+  })
+  return changed ? next : current
+}
 
 /** sent → delivered (grey ✓✓) → read (blue ✓✓) for one of your messages. Blue needs read receipts on. */
 export type Tick = 'sent' | 'delivered' | 'read'
@@ -87,6 +116,10 @@ export function useChat(chatId: string | null, open: boolean, onMoneyIn?: () => 
   const [loadingOlder, setLoadingOlder] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [receipts, setReceipts] = useState<ReceiptMarkers | null>(null)
+  /** The others typing in this chat right now. */
+  const [typing, setTyping] = useState<PlayerCard[]>([])
+  const liveAt = useRef(0)
+  const pingAt = useRef(0)
   const oldestId = useRef<string | null>(null)
   const messagesRef = useRef<ChatMessage[]>([])
   messagesRef.current = messages
@@ -116,6 +149,8 @@ export function useChat(chatId: string | null, open: boolean, onMoneyIn?: () => 
     setLoading(!cached)
     setError(null)
     setReceipts(null)
+    setTyping([])
+    liveAt.current = Date.now()
     void fetchMessages(chatId).then((res) => {
       if (cancelled) return
       setLoading(false)
@@ -126,6 +161,7 @@ export function useChat(chatId: string | null, open: boolean, onMoneyIn?: () => 
       // Keep anything newer we already had (sent while the fetch was out)
       setMessages((current) => mergeById(res.messages, current))
       setHasMore(res.hasMore)
+      setTyping(res.typing ?? [])
       if (res.receipts) setReceipts(res.receipts)
       newest.current = res.messages.at(-1)?.id ?? null
       markRead(newest.current)
@@ -147,16 +183,26 @@ export function useChat(chatId: string | null, open: boolean, onMoneyIn?: () => 
   // Poll for newer messages only while open
   useEffect(() => {
     if (!chatId || !open) return
-    const timer = window.setInterval(async () => {
-      if (document.hidden) return
+    let turn = 0
+    let busy = false
+    let closed = false
+    const check = async () => {
+      turn += 1
+      // The in-between checks only run while the chat is lively, and only look for messages
+      const between = turn % 2 === 1
+      if (document.hidden || (between && Date.now() - liveAt.current > LIVE_MS)) return
       const [res, sync] = await Promise.all([
         fetchMessages(chatId, newest.current ? { after: newest.current } : {}),
-        fetchChatSync(chatId, oldestId.current ?? '0'),
+        between ? null : fetchChatSync(chatId, oldestId.current ?? '0'),
       ])
+      if (closed) return
+      const typers = res.ok ? (res.typing ?? []) : []
+      setTyping((current) => (current.length === 0 && typers.length === 0 ? current : typers))
+      if (typers.length || (res.ok && res.messages.length)) liveAt.current = Date.now()
       // Reactions + ticks on messages we already have
-      if (sync.ok) {
+      if (sync?.ok) {
         setReceipts(sync.receipts)
-        setMessages((current) => applyPhotos(applyReactions(current, sync.reactions, oldestId.current), sync.photos))
+        setMessages((current) => applyDeleted(applyPhotos(applyReactions(current, sync.reactions, oldestId.current), sync.photos), sync.deleted))
       }
       if (!res.ok || res.messages.length === 0) return
       if (res.receipts) setReceipts(res.receipts)
@@ -168,9 +214,38 @@ export function useChat(chatId: string | null, open: boolean, onMoneyIn?: () => 
       }
       newest.current = res.messages.at(-1)!.id
       markRead(newest.current)
-    }, POLL_MS)
-    return () => window.clearInterval(timer)
+    }
+    const timer = window.setInterval(async () => {
+      if (busy) return
+      busy = true
+      try {
+        await check()
+      } finally {
+        busy = false
+      }
+    }, POLL_MS / 2)
+    return () => {
+      closed = true
+      window.clearInterval(timer)
+    }
   }, [chatId, open, markRead])
+
+  /** Call on every change of the message box: tells the others you're typing, or that you cleared it. */
+  const noteTyping = useCallback(
+    (on: boolean) => {
+      if (!chatId) return
+      const now = Date.now()
+      if (on) {
+        liveAt.current = now
+        if (now - pingAt.current < TYPING_PING_MS) return
+      } else if (!pingAt.current) return
+      pingAt.current = on ? now : 0
+      void sendTyping(chatId, on)
+    },
+    [chatId],
+  )
+  // Leaving the chat with words in the box: you're not typing any more
+  useEffect(() => () => noteTyping(false), [noteTyping])
 
   const loadOlder = useCallback(async () => {
     if (!chatId || !hasMore || loadingOlder) return
@@ -194,6 +269,8 @@ export function useChat(chatId: string | null, open: boolean, onMoneyIn?: () => 
       const res = await sendChatMessage(chatId, body, kind, replyTo)
       if (!res.ok) return { ok: false, error: res.error }
       playSfx('sent')
+      liveAt.current = Date.now()
+      pingAt.current = 0 // the server cleared it with the message
       setMessages((current) => mergeById(current, [res.message]))
       newest.current = res.message.id
       lastRead.current = res.message.id
@@ -208,6 +285,8 @@ export function useChat(chatId: string | null, open: boolean, onMoneyIn?: () => 
       const res = await sendChatVoice(chatId, audio, ms, peaks, replyTo)
       if (!res.ok) return res
       playSfx('sent')
+      liveAt.current = Date.now()
+      pingAt.current = 0 // the server cleared it with the message
       setMessages((current) => mergeById(current, [res.message]))
       newest.current = res.message.id
       lastRead.current = res.message.id
@@ -222,6 +301,8 @@ export function useChat(chatId: string | null, open: boolean, onMoneyIn?: () => 
       const res = await sendChatPhoto(chatId, photo, w, h)
       if (!res.ok) return res
       playSfx('sent')
+      liveAt.current = Date.now()
+      pingAt.current = 0 // the server cleared it with the message
       setMessages((current) => mergeById(current, [res.message]))
       newest.current = res.message.id
       lastRead.current = res.message.id
@@ -255,6 +336,12 @@ export function useChat(chatId: string | null, open: boolean, onMoneyIn?: () => 
     return res.ok
   }, [])
 
+  const remove = useCallback(async (messageId: string, scope: 'me' | 'everyone') => {
+    const res = await deleteChatMessage(messageId, scope)
+    if (res.ok) setMessages((current) => (scope === 'me' ? current.filter((m) => m.id !== messageId) : applyDeleted(current, [messageId])))
+    return res
+  }, [])
+
   /** Pick an emoji on a message; picking the one you already have removes it. */
   const react = useCallback(async (messageId: string, emoji: string, myUsername: string) => {
     const mineNow = (m: ChatMessage) => (m.reactions ?? []).find((r) => r.username === myUsername)
@@ -272,5 +359,5 @@ export function useChat(chatId: string | null, open: boolean, onMoneyIn?: () => 
     return res.ok
   }, [])
 
-  return { messages, hasMore, loading, loadingOlder, error, receipts, loadOlder, send, sendVoice, sendPhoto, markPhotoOpened, sendMoney, report, react }
+  return { messages, hasMore, loading, loadingOlder, error, receipts, typing, noteTyping, loadOlder, send, sendVoice, sendPhoto, markPhotoOpened, sendMoney, report, remove, react }
 }

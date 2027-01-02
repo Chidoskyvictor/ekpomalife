@@ -5,24 +5,29 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Pointer
 import { hapticTap } from '@/components/hud/haptic'
 import { LEAN_IN_SECONDS } from '@/components/room/desk-camera'
 import { BodyPortal } from '@/components/ui/body-portal'
-import { CBT_COUNT, CBT_SECONDS, clockText, markPaper, pickQuestions, type CbtQuestion } from '@/lib/game/cbt'
+import { CBT_COUNT, CBT_SECONDS, clockText, type CbtQuestion } from '@/lib/game/cbt'
 import { CBT_COURSES, type CbtCourse } from '@/lib/game/cbt-courses'
 import { NO_PAPER, writePaper } from '@/lib/game/exam-share'
+import { fetchBoard, naira, ordinal, startExam, submitExam, timeTaken, type ExamResult, type LinkStats, type Place } from '@/lib/game/ict-api'
 import { setExamOpenFlag } from '@/lib/game/exam-open'
 import { centreView, deskView, dragView, lookingAway } from '@/lib/game/desk-view'
 import { BUTTONS_ON_GLASS, deskFraming, type DeskFraming } from '@/lib/game/ict-desk'
 import './campus-tokens.css'
 import styles from './cbt-exam.module.css'
+import { ShareSheet, linkStatsText } from './share-sheet'
+import { VersusScores } from './versus'
 
 const LETTERS = ['A', 'B', 'C', 'D'] as const
-type Step = 'courses' | 'start' | 'questions' | 'check' | 'leave' | 'result'
+type Step = 'courses' | 'start' | 'starting' | 'questions' | 'check' | 'leave' | 'marking' | 'result'
+/** Sitting someone's challenge: no course list, the paper opens by itself. */
+export type SatChallenge = { code: string; course: string; guest: boolean; ambassador?: string; onDone: (result: ExamResult) => void; onSave: () => void; onPlay: () => void }
 
 /**
  * The computer you're sitting at. Its picture is laid exactly over the 3D monitor (the camera looks at it dead
  * straight: lib/game/ict-desk.ts), with the big buttons on the desk below. `full` opens the same paper as a page:
  * same answers, same clock.
  */
-export function CbtExam({ full, onFull, onLook, onPaper, voice, onClose }: {
+export function CbtExam({ full, challenge, onFull, onLook, onPaper, voice, onClose }: {
   full: boolean
   onFull: (full: boolean) => void
   /** You turned away from your screen (or back to it). */
@@ -31,10 +36,16 @@ export function CbtExam({ full, onFull, onLook, onPaper, voice, onClose }: {
   onPaper: (shared: string) => void
   /** The mic and hearing buttons. */
   voice?: ReactNode
+  challenge?: SatChallenge
   onClose: () => void
 }) {
-  const [step, setStep] = useState<Step>('courses')
-  const [course, setCourse] = useState<CbtCourse>(CBT_COURSES[0]!)
+  const [step, setStep] = useState<Step>(challenge ? 'starting' : 'courses')
+  const [course, setCourse] = useState<CbtCourse>(CBT_COURSES.find((c) => c.code === challenge?.course) ?? CBT_COURSES[0]!)
+  const [examId, setExamId] = useState('')
+  const [result, setResult] = useState<ExamResult | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [sharing, setSharing] = useState(false)
+  const [board, setBoard] = useState<{ top: Place[]; mine: Place | null; links: LinkStats } | null>(null)
   const [paper, setPaper] = useState<CbtQuestion[]>([])
   const [answers, setAnswers] = useState<(number | null)[]>([])
   const [at, setAt] = useState(0)
@@ -141,16 +152,53 @@ export function CbtExam({ full, onFull, onLook, onPaper, voice, onClose }: {
     return () => setExamOpenFlag(false)
   }, [])
 
-  const start = () => {
-    const next = pickQuestions(course.bank, CBT_COUNT, new Set(paper.map((q) => q.id)))
+  // The server picks the questions and keeps the time
+  const start = async () => {
+    setStep('starting')
+    setError(null)
+    const res = await startExam(challenge ? { code: challenge.code, ambassador: challenge.ambassador } : { course: course.code })
+    if (!res.ok) return setError(res.error)
+    const next = res.exam.questions.flatMap((id) => course.bank.find((q) => q.id === id) ?? [])
+    // This page is older than the questions on the server
+    if (next.length !== res.exam.questions.length) return setError('New questions just came in. Refresh the page to get them.')
+    setExamId(res.exam.id)
     setPaper(next)
     setAnswers(next.map(() => null))
     setAt(0)
-    setLeft(CBT_SECONDS)
+    setLeft(res.exam.secondsLeft)
     setTimeUp(false)
-    endsAt.current = Date.now() + CBT_SECONDS * 1000
+    setResult(null)
+    endsAt.current = Date.now() + res.exam.secondsLeft * 1000
     setStep('questions')
   }
+  // A friend's challenge starts as you sit down (once, even when React mounts twice in development)
+  const opened = useRef(false)
+  useEffect(() => {
+    if (!challenge || opened.current) return
+    opened.current = true
+    void start()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const submit = async () => {
+    setStep('marking')
+    setError(null)
+    const res = await submitExam(examId, answers)
+    if (!res.ok) return setError(res.error)
+    setResult(res.result)
+    setStep('result')
+    challenge?.onDone(res.result)
+  }
+
+  // Departments this week and how your links are doing
+  useEffect(() => {
+    if (step !== 'courses') return
+    let stale = false
+    void fetchBoard().then((res) => (res.ok && !stale ? setBoard(res) : undefined))
+    return () => {
+      stale = true
+    }
+  }, [step])
 
   // Counts from the real end time, so a phone that slept doesn't gain minutes
   useEffect(() => {
@@ -159,11 +207,16 @@ export function CbtExam({ full, onFull, onLook, onPaper, voice, onClose }: {
       const seconds = (endsAt.current - Date.now()) / 1000
       setLeft(Math.max(0, seconds))
       if (seconds > 0) return
+      window.clearInterval(id)
       setTimeUp(true)
-      setStep('result')
+      timeIsUp.current()
     }, 250)
     return () => window.clearInterval(id)
   }, [running])
+  const timeIsUp = useRef(() => {})
+  useEffect(() => {
+    timeIsUp.current = () => void submit()
+  })
 
   // Each new page starts at the top, and screen readers land on it
   useEffect(() => {
@@ -191,12 +244,20 @@ export function CbtExam({ full, onFull, onLook, onPaper, voice, onClose }: {
   const shared = step === 'questions' && question ? writePaper({ course: course.code, question, choice: answers[at] ?? null, number: at + 1, total: paper.length }) : NO_PAPER
   useEffect(() => onPaper(shared), [shared, onPaper])
   const blank = answers.filter((a) => a === null).length
-  const score = markPaper(paper, answers)
   const last = at === paper.length - 1
+  const score = result?.score ?? 0
 
   const button = (kind: string | undefined, label: string, run: () => void, disabled = false) => (
     <button type="button" className={kind} disabled={disabled} onClick={tap(run)}>
       {label}
+    </button>
+  )
+
+  /** A main button that says what's in it for you. */
+  const reward = (label: string, kind: string | undefined, run: () => void) => (
+    <button type="button" className={kind} onClick={tap(run)}>
+      {label}
+      <small>You both get {naira(100_000)}</small>
     </button>
   )
 
@@ -230,6 +291,21 @@ export function CbtExam({ full, onFull, onLook, onPaper, voice, onClose }: {
             ))}
           </div>
           <p className={styles.note}>More courses are on the way.</p>
+          {board?.top.length ? (
+            <div className={styles.board}>
+              <h3>Departments this week</h3>
+              <ol>
+                {[...board.top.slice(0, 3), ...(board.mine && board.mine.place > 3 ? [board.mine] : [])].map((d) => (
+                  <li key={d.department} data-mine={d.department === board.mine?.department}>
+                    <b>{ordinal(d.place)}</b>
+                    <span>{d.department}</span>
+                    {d.points} pts
+                  </li>
+                ))}
+              </ol>
+            </div>
+          ) : null}
+          {board && linkStatsText(board.links) ? <p className={styles.note}>Your challenges: {linkStatsText(board.links)}.</p> : null}
         </>
       ) : null}
 
@@ -283,9 +359,20 @@ export function CbtExam({ full, onFull, onLook, onPaper, voice, onClose }: {
         </>
       ) : null}
 
-      {step === 'result' ? (
+      {step === 'starting' || step === 'marking' ? (
         <>
-          <div className={styles.score}>
+          <h2>{step === 'starting' ? 'Getting your questions…' : timeUp ? 'Time’s up. Marking your paper…' : 'Marking your paper…'}</h2>
+          <p className={error ? styles.wrong : styles.note} role={error ? 'alert' : undefined}>
+            {error ?? (step === 'starting' ? `${CBT_COUNT} questions, ${CBT_SECONDS / 60} minutes.` : 'One moment.')}
+          </p>
+          {error && step === 'marking' ? <p className={styles.note}>Your answers are safe here. Don’t close this page.</p> : null}
+        </>
+      ) : null}
+
+      {step === 'result' && result ? (
+        <>
+          {result.versus ? <VersusScores mine={result} versus={result.versus} total={result.total} /> : null}
+          <div className={styles.score} hidden={Boolean(result.versus)}>
             <strong>
               {score}
               <small> / {paper.length}</small>
@@ -294,11 +381,21 @@ export function CbtExam({ full, onFull, onLook, onPaper, voice, onClose }: {
               {timeUp ? 'Time’s up. ' : ''}
               {score >= paper.length * 0.7 ? 'Strong paper. You know this one.' : score >= paper.length * 0.5 ? 'Good going. Check the ones you missed.' : 'Now you’ve seen the answers, go again.'}
             </span>
+            <span className={styles.note}>
+              Finished in {timeTaken(result.seconds)}
+              {result.counted ? '' : ', after time, so it doesn’t count for your department'}
+            </span>
           </div>
+          {result.place ? (
+            <p className={styles.place}>
+              {result.place.department} is <b>{ordinal(result.place.place)}</b> this week
+            </p>
+          ) : null}
           <ol className={styles.review}>
             {paper.map((q, i) => {
               const mine = answers[i] ?? null
-              const right = mine === q.answer
+              const answer = result.right[i]!
+              const right = mine === answer
               return (
                 <li key={q.id}>
                   <p>
@@ -310,7 +407,7 @@ export function CbtExam({ full, onFull, onLook, onPaper, voice, onClose }: {
                     </p>
                   )}
                   <p className={styles.right}>
-                    <Check size={16} aria-hidden="true" /> {right ? 'Correct:' : 'Answer:'} {LETTERS[q.answer]}. {q.choices[q.answer]}
+                    <Check size={16} aria-hidden="true" /> {right ? 'Correct:' : 'Answer:'} {LETTERS[answer]}. {q.choices[answer]}
                   </p>
                 </li>
               )
@@ -345,7 +442,7 @@ export function CbtExam({ full, onFull, onLook, onPaper, voice, onClose }: {
       {step === 'start' ? (
         <>
           {button(styles.second, 'Courses', () => setStep('courses'))}
-          {button(styles.primary, 'Start', start)}
+          {button(styles.primary, 'Start', () => void start())}
         </>
       ) : null}
       {step === 'questions' ? (
@@ -360,7 +457,7 @@ export function CbtExam({ full, onFull, onLook, onPaper, voice, onClose }: {
       {step === 'check' ? (
         <>
           {button(styles.second, 'Keep going', () => setStep('questions'))}
-          {button(styles.primary, 'Submit', () => setStep('result'))}
+          {button(styles.primary, 'Submit', () => void submit())}
         </>
       ) : null}
       {step === 'leave' ? (
@@ -369,16 +466,37 @@ export function CbtExam({ full, onFull, onLook, onPaper, voice, onClose }: {
           {button(styles.primary, 'Keep writing', () => setStep('questions'))}
         </>
       ) : null}
-      {step === 'result' ? (
+      {error && (step === 'starting' || step === 'marking') ? (
         <>
-          {button(styles.second, 'Courses', () => setStep('courses'))}
-          {button(styles.primary, 'New questions', start)}
+          {step === 'starting' ? button(styles.second, challenge ? 'Go back' : 'Courses', () => (challenge ? onClose() : setStep('courses'))) : null}
+          {button(styles.primary, 'Try again', () => void (step === 'starting' ? start() : submit()))}
         </>
+      ) : null}
+      {step === 'result' && result ? (
+        challenge ? (
+          challenge.guest ? (
+            <>
+              {result.counted ? button(styles.second, 'Share', () => setSharing(true)) : null}
+              {reward('Save my score', styles.primary, challenge.onSave)}
+            </>
+          ) : (
+            <>
+              {button(styles.second, 'Enter the game', challenge.onPlay)}
+              {result.counted ? reward('Share my score', styles.primary, () => setSharing(true)) : null}
+            </>
+          )
+        ) : (
+          <>
+            {button(styles.second, 'New questions', () => void start())}
+            {result.counted ? reward('Share my score', styles.primary, () => setSharing(true)) : null}
+          </>
+        )
       ) : null}
     </div>
   )
 
-  const hasActions = step !== 'courses'
+  const hasActions = step !== 'courses' && (Boolean(error) || (step !== 'starting' && step !== 'marking'))
+  const shareSheet = sharing && result ? <ShareSheet result={result} onClose={() => setSharing(false)} /> : null
   const onGlass = (frame?.height ?? 0) >= BUTTONS_ON_GLASS
 
   if (full) {
@@ -411,6 +529,7 @@ export function CbtExam({ full, onFull, onLook, onPaper, voice, onClose }: {
             </footer>
           </div>
         </div>
+        {shareSheet}
       </BodyPortal>
     )
   }
@@ -484,6 +603,7 @@ export function CbtExam({ full, onFull, onLook, onPaper, voice, onClose }: {
       ) : onGlass ? null : (
         <div className={styles.keys}>{actions}</div>
       )}
+      {shareSheet}
     </div>
   )
 }

@@ -86,3 +86,65 @@ run('chat replies, reactions and receipts (database)', () => {
     expect(await chat.getReceipts(a, ab)).toEqual({ delivered: second.id, read: msg.id })
   })
 })
+
+run('deleting, clearing, pinning and blocking (database)', () => {
+  const see = async (userId: string, chatId: string) => {
+    const res = await chat.getMessages(userId, chatId, {})
+    if (!res.ok) throw new Error(res.error)
+    return res.messages
+  }
+  it('delete for me hides it on one side; delete for everyone wipes it on both', async () => {
+    const del = await import('./chat-delete.js')
+    const [a, b] = [await player(), await player()]
+    const ab = await directChat(a, b)
+    const one = Number((await say(a, ab, 'one')).id)
+    const two = Number((await say(a, ab, 'two')).id)
+    await say(b, ab, 'quoting', two)
+    expect(await del.hideMessage(b, one)).toEqual({ ok: true })
+    expect((await see(b, ab)).map((m) => m.body)).toEqual(['two', 'quoting'])
+    expect(await see(a, ab)).toHaveLength(3)
+    expect(await del.deleteForEveryone(b, two)).toMatchObject({ ok: false, code: 'NO_DELETE' })
+    expect(await del.deleteForEveryone(a, two)).toEqual({ ok: true })
+    const [gone, reply] = await see(b, ab)
+    expect(gone).toMatchObject({ kind: 'deleted', body: '' })
+    expect(reply!.replyTo).toMatchObject({ kind: 'deleted', text: 'Deleted message' })
+    expect((await pool.query(`SELECT body FROM chat_messages WHERE seq = $1`, [two])).rows[0].body).toBe('')
+    expect(await chat.setReaction(b, two, '👍')).toMatchObject({ ok: false })
+  })
+  it('keeps the words of a reported message for moderators, but shows them to nobody', async () => {
+    const del = await import('./chat-delete.js')
+    const [a, b] = [await player(), await player()]
+    const ab = await directChat(a, b)
+    const bad = Number((await say(a, ab, 'insult')).id)
+    await chat.reportMessage(b, bad, undefined)
+    await del.deleteForEveryone(a, bad)
+    expect((await pool.query(`SELECT body FROM chat_messages WHERE seq = $1`, [bad])).rows[0].body).toBe('insult')
+    expect((await see(a, ab))[0]).toMatchObject({ kind: 'deleted', body: '' })
+  })
+  it('a deleted chat leaves only your list, and a new message brings it back empty', async () => {
+    const del = await import('./chat-delete.js')
+    const [a, b] = [await player(), await player()]
+    const ab = await directChat(a, b)
+    await say(b, ab, 'old')
+    await del.pinChat(a, ab, true)
+    expect((await chat.listChats(a))[0]).toMatchObject({ id: ab, pinned: true, unread: 1 })
+    await del.clearChat(a, ab)
+    expect(await chat.listChats(a)).toEqual([])
+    expect(await chat.listChats(b)).toHaveLength(1)
+    await say(b, ab, 'new')
+    expect((await chat.listChats(a))[0]).toMatchObject({ id: ab, pinned: false, unread: 1 })
+    expect((await see(a, ab)).map((m) => m.body)).toEqual(['new'])
+  })
+  it('a block stops messages both ways; outsiders can delete nothing', async () => {
+    const del = await import('./chat-delete.js')
+    const [a, b, c] = [await player(), await player(), await player()]
+    const ab = await directChat(a, b)
+    const msg = Number((await say(a, ab, 'hi')).id)
+    expect(await del.hideMessage(c, msg)).toMatchObject({ ok: false })
+    expect(await del.deleteForEveryone(c, msg)).toMatchObject({ ok: false })
+    expect(await del.clearChat(c, ab)).toMatchObject({ ok: false })
+    await pool.query(`INSERT INTO player_blocks (blocker_id, blocked_id) VALUES ($1, $2)`, [a, b])
+    expect(await chat.sendMessage(a, ab, 'x')).toMatchObject({ ok: false, code: 'BLOCKED' })
+    expect(await chat.sendMessage(b, ab, 'x')).toMatchObject({ ok: false, code: 'BLOCKED' })
+  })
+})

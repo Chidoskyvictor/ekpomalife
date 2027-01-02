@@ -1,8 +1,8 @@
-/* Under the status bar and online chip, between the two round HUD buttons (the DJ card briefly covers it) */
+/* Under the status bar and the missions row (the DJ card briefly covers it) */
 .banner {
   pointer-events: auto;
   position: fixed;
-  top: calc(env(safe-area-inset-top, 0px) + 108px);
+  top: calc(env(safe-area-inset-top, 0px) + 114px);
   left: 50%;
   z-index: calc(var(--z-hud) + 1);
   display: flex;

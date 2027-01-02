@@ -2,7 +2,7 @@
 
 import * as Dialog from '@radix-ui/react-dialog'
 import { X } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState, type PointerEvent, type ReactNode, type Ref } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode, type Ref } from 'react'
 import styles from './bottom-sheet.module.css'
 
 /** Drag further than this (px) down to collapse / close, or up to expand. */
@@ -21,6 +21,8 @@ export type BottomSheetProps = {
   title: string
   /** Line under the title (text, or text with a status pill). */
   subtitle?: ReactNode
+  /** Modal: above the open phone and the full-view exam too. */
+  onTop?: boolean
   /** Replaces the icon + title block (tabs, a wallet…). The handle and close button stay. */
   header?: ReactNode
   /** Left of the title: an emoji / sticker in a round badge. */
@@ -63,6 +65,7 @@ export function BottomSheet({
   icon,
   leading,
   modal = false,
+  onTop = false,
   startExpanded = false,
   fillHeight = false,
   desktopCard = false,
@@ -152,6 +155,7 @@ export function BottomSheet({
   }
 
   if (!open) return null
+  const layer = onTop ? ({ '--z-drawer': 'calc(var(--z-phone) + 10)' } as CSSProperties) : undefined
 
   const classes = [
     styles.sheet,
@@ -230,8 +234,8 @@ export function BottomSheet({
       }}
     >
       <Dialog.Portal>
-        <Dialog.Overlay className={`${styles.backdrop} ${leaving ? styles.backdropLeaving : ''}`} />
-        <Dialog.Content ref={sheetRef} className={classes} aria-label={header ? (ariaLabel ?? title) : ariaLabel} aria-describedby={undefined}>
+        <Dialog.Overlay style={layer} className={`${styles.backdrop} ${leaving ? styles.backdropLeaving : ''}`} />
+        <Dialog.Content style={layer} ref={sheetRef} className={classes} aria-label={header ? (ariaLabel ?? title) : ariaLabel} aria-describedby={undefined}>
           {inner}
         </Dialog.Content>
       </Dialog.Portal>

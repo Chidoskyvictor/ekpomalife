@@ -84,8 +84,8 @@
   min-width: 38px;
   padding: 3px 8px;
   border-radius: var(--r-pill);
-  background: var(--primary);
-  color: #fff;
+  background: var(--nav-active);
+  color: var(--nav-on-active);
   text-align: center;
   font-size: var(--fs-14);
 }
@@ -102,7 +102,7 @@
   gap: 8px;
   padding: 12px;
   border-radius: var(--r-lg);
-  border: 1px solid #e8edf3;
+  border: 1px solid var(--line);
   background: var(--paper);
 }
 
@@ -143,14 +143,14 @@
   padding: 1px 8px;
   font-size: var(--fs-12);
   font-weight: 800;
-  letter-spacing: 0.05em;
-  background: #eef2ff;
-  color: #3746a8;
+  letter-spacing: 0.02em;
+  background: var(--fill);
+  color: var(--ink-2);
 }
 
 .tagRisk {
-  background: #fff1f0;
-  color: var(--bad-strong);
+  background: light-dark(#fff1f0, #4a1f1c);
+  color: light-dark(#b42318, #ff9a8f);
 }
 
 .title {
@@ -170,8 +170,8 @@
 .reward {
   padding: 3px 8px;
   border-radius: var(--r-pill);
-  background: #dcfce7;
-  color: #166534;
+  background: light-dark(#dcfce7, #143d27);
+  color: light-dark(#166534, #3ddc97);
   font-size: var(--fs-12);
   font-weight: 800;
   white-space: nowrap;
@@ -195,13 +195,14 @@
 
 .go {
   flex: 1;
-  min-height: 46px;
+  min-height: 44px;
   border-radius: var(--r-pill);
   border: 0;
-  background: var(--primary);
-  color: #fff;
+  background: var(--nav-active);
+  box-shadow: inset 0 -3px 0 var(--nav-active-edge);
+  color: var(--nav-on-active);
   font-weight: 800;
-  font-size: var(--fs-16);
+  font-size: var(--fs-14);
 }
 
 .go:disabled {
@@ -218,10 +219,10 @@
 
 .swap {
   flex: none;
-  width: 46px;
-  height: 46px;
+  width: 44px;
+  height: 44px;
   border-radius: var(--r-pill);
-  border: 1px solid #e8edf3;
+  border: 1px solid var(--line);
   background: var(--paper);
   color: var(--ink-2);
   display: grid;
@@ -242,86 +243,148 @@
   color: var(--ink-2);
 }
 
-/* Status-bar counter */
-.pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  border: 0;
-  background: transparent;
-  font: inherit;
-  font-weight: 800;
-  color: inherit;
-  padding: 0 4px;
-  min-height: 32px;
-}
-
-/*
- * Slim top pill under the status bar: current mission + Go, collapsible (chevron).
- * Its own row, so it never sits over the task tiles or other HUD buttons.
- */
-.topPill {
-  pointer-events: auto;
+/* —— Your next mission, on the map —— */
+.field {
   display: flex;
-  align-items: center;
-  gap: 4px;
-  max-width: min(100%, 220px);
-  margin-top: 6px;
-  padding: 3px 3px 3px 8px;
-  border-radius: var(--r-md);
-  border: 1.5px solid rgba(17, 24, 39, 0.22);
-  background: rgb(var(--glass-rgb) / 0.96);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
-  color: var(--ink);
-  font-size: var(--fs-12);
-  font-weight: 700;
-}
-
-.topPillOpen {
-  width: min(100%, 220px);
-}
-
-.topText {
-  flex: 1;
+  height: 44px;
+  box-sizing: border-box;
+  max-width: 250px;
   min-width: 0;
-  overflow: hidden;
+  align-items: center;
+  padding: 0 7px 0 0;
+  border: 1px solid var(--nav-line);
+  border-radius: var(--r-pill);
+  background: var(--nav-bg);
+  box-shadow: 0 3px 0 var(--nav-edge);
+  color: var(--nav-ink);
+  pointer-events: auto;
+}
+
+.fieldFolded {
+  padding: 0;
+}
+
+.fieldRing,
+.fieldText,
+.fieldGo {
+  position: relative;
+  padding: 0;
   border: 0;
   background: transparent;
   color: inherit;
   font: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+.fieldRing {
+  flex: none;
+  border-radius: 50%;
+  transition: transform 150ms ease;
+}
+
+.fieldRing:active,
+.fieldGo:active {
+  transform: scale(0.94);
+}
+
+.ring {
+  position: relative;
+  display: grid;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+}
+
+.ring svg {
+  position: absolute;
+  inset: 0;
+}
+
+.ring circle {
+  fill: none;
+  stroke: color-mix(in srgb, var(--nav-edge) 70%, var(--nav-bg));
+  stroke-linecap: round;
+  stroke-width: 3.5;
+}
+
+.ring circle.ringDone {
+  stroke: #22c55e;
+}
+
+.ringFace {
+  font-size: var(--fs-16);
+  line-height: 1;
+}
+
+.fieldText {
+  display: grid;
+  height: 100%;
+  min-width: 0;
+  flex: 1;
+  align-content: center;
+  padding: 0 10px 0 6px;
   text-align: left;
+}
+
+.fieldTitle,
+.fieldSub {
+  overflow: hidden;
+  line-height: 1.3;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.topCount {
-  flex: none;
-  color: var(--ink-2);
+.fieldTitle {
+  font-size: var(--fs-14);
+  font-weight: 700;
+}
+
+.fieldSub {
+  color: var(--nav-muted);
   font-size: var(--fs-12);
+  font-weight: 600;
 }
 
-.topGo {
+.fieldSub b {
+  color: light-dark(#15803d, #3ddc97);
+  font-weight: 700;
+}
+
+.fieldGo {
+  height: 30px;
   flex: none;
-  min-height: 32px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: var(--r-sm);
-  background: var(--primary);
-  color: #fff;
-  font: inherit;
+  padding: 0 14px 2px;
+  border-radius: var(--r-pill);
+  background: var(--nav-active);
+  box-shadow: inset 0 -2px 0 var(--nav-active-edge);
+  color: var(--nav-on-active);
+  font-size: var(--fs-14);
   font-weight: 800;
+  transition: transform 150ms ease;
 }
 
-.topChevron {
-  flex: none;
-  display: grid;
-  width: 28px;
-  height: 32px;
-  place-items: center;
-  border: 0;
-  border-radius: var(--r-sm);
-  background: light-dark(#f3f6fa, #2c2c2e);
-  color: var(--ink-2);
+/* Small to look at, 48px to tap */
+.fieldGo::after {
+  content: '';
+  position: absolute;
+  inset: -9px -7px -9px 0;
+}
+
+.fieldRing:focus-visible,
+.fieldText:focus-visible,
+.fieldGo:focus-visible {
+  border-radius: var(--r-pill);
+  outline: 3px solid #1f7ae0;
+  outline-offset: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fieldRing,
+  .fieldGo {
+    transition: none;
+  }
 }
 
 /* The missions sheet sits above every place's own sheet; the phone and toasts stay above it */

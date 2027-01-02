@@ -1,7 +1,7 @@
 'use client'
 
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { BodyPortal } from '@/components/ui/body-portal'
 import { useLowPerf } from '@/hooks/use-low-perf'
 import { usePhone } from '@/hooks/use-phone'
@@ -303,7 +303,7 @@ export function PhoneShell({
                     <WallpaperSkyline wallpaper={deviceState.wallpaper} night={night} />
                     <div className={styles.scrim} />
                   </div>
-                  <div className={styles.content}>
+                  <div className={styles.content} style={appId === 'messages' ? ({ '--app-bg': 'var(--chat-page)', '--app-foot': 'var(--chat-card)' } as CSSProperties) : undefined}>
                     <PhoneStatusBar clock={phoneClock} phone={deviceState} onApp={Boolean(appId)} />
                     {appId ? (
                       <AppFrame appId={appId} offline={offline} onHome={goHome} footer={appId !== 'music' ? <MiniBar onOpen={() => void openApp('music')} /> : undefined} bare={appId === 'forbes' || appId === 'messages' || appId === 'games' || appId === 'music' || appId === 'spaces' || appId === 'prodigy' || appId === 'anonymous' || appId === 'eta'}>

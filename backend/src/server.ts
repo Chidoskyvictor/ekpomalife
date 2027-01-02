@@ -28,6 +28,7 @@ import helmet from '@fastify/helmet'
 import { env } from './env.js'
 import { pool } from './db.js'
 import { runMigrations } from './migrations.js'
+import { ictRoutes } from './routes/ict.js'
 import { registerRateLimit } from './rate-limit.js'
 import { renewedSessions } from './auth/current-user.js'
 import { SESSION_COOKIE, setSessionCookie } from './auth/session.js'
@@ -158,6 +159,10 @@ const ROUTE_MAP = {
   chatUnread: 'GET /chats/unread',
   chatMessages: 'GET|POST /chats/:id/messages',
   chatRead: 'POST /chats/:id/read',
+  chatTyping: 'POST /chats/:id/typing',
+  chatClear: 'POST /chats/:id/clear',
+  chatPin: 'POST /chats/:id/pin',
+  chatDelete: 'POST /chats/messages/:seq/delete',
   chatReport: 'POST /chats/messages/:seq/report',
   playerSearch: 'GET /players/search?q=',
   chatDirect: 'POST /chats/direct',
@@ -168,6 +173,12 @@ const ROUTE_MAP = {
   anonymousFeed: 'GET /anonymous/feed?sort=new|trending&category=&wall=',
   anonymousPost: 'POST /anonymous/posts',
   anonymousWalls: 'GET|POST /anonymous/walls',
+  ictExam: 'POST /ict/exams',
+  ictSubmit: 'POST /ict/exams/:id/submit',
+  ictShare: 'POST /ict/exams/:id/share',
+  ictChallenge: 'GET /ict/c/:code',
+  ictBoard: 'GET /ict/board',
+  ictSave: 'POST /ict/save',
   walletPacks: 'GET /wallet/packs',
   walletTopupInit: 'POST /wallet/topup/init',
   walletTopupVerify: 'GET /wallet/topup/verify/:reference',
@@ -230,6 +241,7 @@ await app.register(skillRoutes)
 await app.register(missionRoutes)
 await app.register(dailyRoutes)
 await app.register(coachRoutes)
+await app.register(ictRoutes)
 
 const shutdown = async () => {
   await app.close()

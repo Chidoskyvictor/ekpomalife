@@ -14,7 +14,7 @@ Keep the existing look (colors, fonts, radius, icons, Apple-simple style). Do NO
 4. Popups near an object are small and compact (max ~280px wide, auto height). Prefer a bottom sheet for anything with more than one line of content.
 5. Bottom sheets: slide up, drag handle, tap backdrop or swipe down to close, max 45% height (expandable to ~85% only if the user drags it up), content scrolls inside.
 6. Profile cards, player info, shop info: compact card, not a full-screen container.
-7. Tap targets at least 44x44px, 8px gaps. Labels max 2 words.
+7. Tap targets at least 44px tall. The button you SEE should be small (32 to 40px); grow the tap area with an invisible `::after`. See "Small and refined" in ekpoma-life-ui. Labels max 2 words.
 8. Respect safe areas (notch, Android nav bar): use env(safe-area-inset-*).
 9. Text never overflows: truncate with ellipsis, no horizontal page scroll.
 10. Don't overlap the HUD (top bar, joystick, phone button). Check what else is on screen before placing a new element.

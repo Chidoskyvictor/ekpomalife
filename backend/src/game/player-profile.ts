@@ -146,6 +146,8 @@ export async function ensurePlayerProfile(
     `INSERT INTO player_profiles
        (user_id, display_name, avatar_color, department, study_level, bio)
      VALUES ($1, $2, $3, $4, '100L', '')
+     -- Opened twice at once: the second one just reads the row the first one made
+     ON CONFLICT (user_id) DO UPDATE SET user_id = EXCLUDED.user_id
      RETURNING user_id, display_name, avatar_color, avatar_emoji, department, study_level, bio, updated_at`,
     [user.id, uniqueName, avatarColor, department],
   )

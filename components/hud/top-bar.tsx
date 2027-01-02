@@ -1,36 +1,25 @@
 'use client'
 
-import { AuthLinks } from '@/components/hud/auth-links'
+import Link from 'next/link'
 import hudStyles from './life-hud.module.css'
-import logoStyles from './logo.module.css'
 import { SiteStats } from './site-stats'
+import styles from './top-bar.module.css'
 
-export function Logo() {
-  return (
-    <div className={logoStyles.logo}>
-      <span className={logoStyles.badge}>
-        {/* Decorative: the name sits right beside it */}
-        <img src="/logo.png" alt="" width={36} height={36} />
-      </span>
-      <span className={logoStyles.name}>Ekpoma Life</span>
-    </div>
-  )
-}
-
-/** Guest top bar — same pill as the in-game status bar, solid instead of glass. */
+/** Guest top bar: the same three containers as the in-game one, with our name and Log in at the ends. */
 export function TopBar() {
   return (
     <div className={hudStyles.statusStack}>
-      <header className={`${hudStyles.statusBar} ${hudStyles.statusSolid}`} aria-label="Ekpoma Life">
-        <span className={hudStyles.statusItem}>
-          <Logo />
+      <header className={styles.bar} aria-label="Ekpoma Life">
+        <span className={`${styles.pill} ${styles.brand}`}>
+          {/* Decorative: the name sits right beside it */}
+          <img src="/logo.png" alt="" width={44} height={44} />
+          Ekpoma Life
         </span>
-        <SiteStats variant="inline" />
-        <div className={hudStyles.statusRight}>
-          <AuthLinks signupFirst variant="lobby" only="login" />
-        </div>
+        <SiteStats />
+        <Link href="/login" className={`${styles.pill} ${styles.login}`}>
+          Log in
+        </Link>
       </header>
-      <SiteStats variant="dock" />
     </div>
   )
 }

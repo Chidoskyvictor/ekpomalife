@@ -1,5 +1,21 @@
 import { describe, expect, it } from 'vitest'
-import { canInteractWith, isReactionEmoji, quotePreview, receiptMarkers, replyError } from './chat-rules.js'
+import { canInteractWith, DELETE_ALL_MS, deleteForAllError, isReactionEmoji, quotePreview, receiptMarkers, replyError } from './chat-rules.js'
+
+describe('delete for everyone', () => {
+  const mine = { mine: true, kind: 'text', at: 1000 }
+  it('works on your own words, voice notes, stickers and photos for 2 days', () => {
+    for (const kind of ['text', 'sticker', 'voice', 'photo']) expect(deleteForAllError({ ...mine, kind }, 1000 + DELETE_ALL_MS)).toBeNull()
+    expect(deleteForAllError(mine, 1001 + DELETE_ALL_MS)).not.toBeNull()
+  })
+  it('never on theirs, nor on money, invites and game cards', () => {
+    expect(deleteForAllError({ ...mine, mine: false }, 1001)).not.toBeNull()
+    for (const kind of ['money', 'invite', 'game', 'bae', 'system']) expect(deleteForAllError({ ...mine, kind }, 1001)).not.toBeNull()
+  })
+  it('a deleted message can’t be quoted or reacted to', () => {
+    expect(canInteractWith('deleted')).toBe(false)
+    expect(quotePreview('deleted', '')).toBe('Deleted message')
+  })
+})
 
 describe('reply validation', () => {
   it('accepts a message from the same chat', () => {

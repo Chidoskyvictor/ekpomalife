@@ -60,6 +60,17 @@ Category colours stay fixed everywhere: **Hang out = coral, Study = sky, Race = 
 - Scale (CSS px): 12 / 14 / 16 / 20 / 24 / 28. Body text 16 (readable in sunlight), never below 14 except tiny labels at 12.
 - Wallet, timers and scores use `font-variant-numeric: tabular-nums`.
 
+### Small and refined (the owner's rule)
+
+Big buttons and heavy text look cheap. Inside apps, sheets and headers:
+
+- **Small to look at, full size to tap.** Header and tool buttons are 32px circles with a 15 to 17px icon at `strokeWidth={1.75}`; inputs and the button beside them 38 to 40px; menu rows 40 to 42px; tags 28px. An invisible `::after` brings the tap area up to about 48px tall.
+- **Quiet type.** Titles 17px, names 15px, both weight 600. Body 14 to 15px at 400. Actions and labels 500. Nothing at 700 or 800 except game numbers and big in-world buttons. Titles get a slightly tight letter-spacing (-0.015em).
+- **One filled button per screen.** The rest are white with a hairline border, no thick edge.
+- **Nothing sits on top of an icon.** A count goes beside its icon and the button widens (`.toolWide`), never a badge overlapping the drawing.
+- **Use the full width.** Sheets run edge to edge. Leave out anything that repeats what the screen already says.
+- Don't list an action in a menu when its button is already on screen.
+
 ### Shape, spacing, motion
 
 - Radius 12px on buttons and cards, 20px on sheet tops, 999px on pills. Faceted, not pillowy.
@@ -95,8 +106,7 @@ Default, pressed, disabled (with the reason in words), loading (a skeleton, not 
 
 ## The HUD (always visible, minimal)
 
-- **Top left (read only):** place name and people-here count. Tap opens the People here sheet.
-- **Top right (read only):** MoneyPill (₦) and campus clock with a sun or moon icon.
+- **Top bar:** time, who is on, money (see Top bar). Nothing else: no mood word, no sunglasses, no label tag.
 - **Under top left:** at most **one** pill for the current objective or the next event, e.g. "Club opens 8 PM · 12 going". Tap opens its sheet. Never stack event cards over the view.
 - **Bottom bar, always:** avatar, tab pill, phone (see Bottom bar).
 - **Context actions (bottom right, above the nav):** up to 3 for where the player is (Enter, Join voice, Start race), plus the camera view button.
@@ -104,6 +114,18 @@ Default, pressed, disabled (with the reason in words), loading (a skeleton, not 
 - At most **8 controls** on the HUD at once and at most **one badge**, only for unread messages or an event starting. Never a dot as bait.
 - Status pills are 32px tall, `--surface` at about 85% opacity, no blur.
 - While a sheet covers 60% or more of the screen, drop the 3D render to 10 fps or pause it.
+
+## Top bar (built: `components/hud/status-bar.tsx`, `top-bar.tsx` for guests, `top-bar.module.css`)
+
+Same colours and hard edge as the bottom bar, but **phone and desktop are two different designs**:
+
+- **Phone:** three small separate pills, 36px tall, over the map. Time (a low-poly sun or moon leans out of it), the middle piece, money with a yellow plus.
+- **The middle piece** always shows a real number: online from 20 people up, visits below that. Its arrow opens the panel, and a small yellow dot means today's missions have not been looked at yet.
+- **The panel** (`top-panel.tsx`) unrolls **down from under the bar**. The bar stays in view and the arrow closes it. Never open it over its own button. In it: the date, online and visits, today's missions with Go, the streak, and the controls as square tiles (yellow when on).
+- **No settings button on the map.** New controls go in the panel as a tile.
+- **Next mission** (`missions-pill.tsx`) stays on the map under the bar: a ring in one piece per mission (green when done), the title, reward and place, and a yellow Go. Tap the ring to fold it away.
+- **Desktop:** one long joined bar, 48px tall, at most 620px: the same pieces plus the date, both counts and an arrow that drops the same control tiles.
+- Anything hung under it on a phone starts at 114px, below the mission.
 
 ## Bottom bar (built: `components/hud/play-nav.tsx` and `me-card.tsx`)
 
@@ -200,6 +222,26 @@ Tall sheet with tabs: Profile · Needs · Goals · Skills · People · Settings 
 - Keep social in one place. In Anonymous, show named people first and offer a bridge to a profile without forcing exposure.
 - Block and report in every chat and voice surface. Presence is coarse and opt-in, never precise live location by default. Teleporting to a friend needs their Allow.
 - A realistic phone frame is optional and never costs tap size or load time. Build the phone's DOM only when it opens.
+
+### Messages (built: `components/hud/phone/apps/messages-app.tsx`, `hold-menu.tsx`)
+
+- **A small strip, then the sheet.** The strip sits on a tinted page (`--chat-page`): back, the person (32px face, name, online), then call, ₦ and the three dots, all 32px circles. Below it one sheet fills the screen edge to edge and down to the bottom, rounded (24px) **at the top only**. No gaps at the sides.
+- **No faces beside messages.** They take the width the words need. Hostel chats show the sender's name above the bubble instead.
+- Theirs is `--chat-theirs`, yours is yellow (`--chat-mine`). The message box is a 40px pill with the + inside it, a yellow edge while typing, and a 40px yellow button beside it.
+- **Typing** is three dots where their message will land. Only there, never in the header too.
+- **One search does both jobs:** "Your chats" first, then "People" you haven't messaged, each with a small "+ Message". The yellow plus opens that same search. No separate "new message" page.
+- **Hold (or tap) a message** and it lifts off the page with reactions above and actions below, the rest dimmed: Reply, Copy, Report, Delete. Confirms and reasons open in the same place, never as a second pop-up. Holding never selects text.
+- **Delete for me / for everyone:** everyone only for your own words, voice notes, stickers and photos, within 2 days. It leaves "message deleted" on both sides. Money, invites and game cards delete for you only.
+- **Hold a person in the list:** Mark as read, Pin, View profile, Block, Report, Delete chat (your side only). Use the same `HoldMenu` for any other list that needs actions on a row.
+- Reactions sit on the bubble's bottom corner, one pill per emoji with a count; yours is yellow.
+- **It must feel alive, never still.** Every tap answers: buttons sink as you press, pages slide in from the side you're going to (and back out the other way), rows follow one after another, menus and sheets grow from the button you tapped, a sent message leaves the box and lands, the mic and send icons swap. 150 to 380ms, once each, `transform` and `opacity` only, nothing looping except a live sign. The pieces are in `chat-motion.tsx`; reuse them in other phone apps.
+
+### Challenges and score cards (built: `app/c/[code]`, `components/ict/`, `lib/game/ict-card.ts`)
+
+- **The picture explains it at a glance:** inside the hall, people at computers, a question on the screen. Three take turns (`public/ict/card-*.jpg`): rows of students, one student from behind, and first person with your own hands. Never the hall from above, never a character standing in front of it.
+- Nothing covers the picture. The score is the biggest thing on the card, then the course, the time, the department's place, the yellow dare and an address short enough to type.
+- A friend sees who dared them, the score to beat and **one** button. No sign-up before the exam; ask them to save only after they see both scores.
+- Say the reward before the tap ("You both get ₦100,000") and what unlocks it (confirming the email).
 
 ### Quests (daily loop under 3 minutes)
 

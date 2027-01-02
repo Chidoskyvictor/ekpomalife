@@ -23,6 +23,8 @@ The owner has rejected screens that "did not even try": plain lists, actions hid
 - **Sheets:** the shared `components/ui/bottom-sheet.tsx`. Attach/action menus are big icon tiles in a grid, not a text list.
 - **Feedback:** press scale 0.96, a pop on success, toasts via the game's notifyToast, haptics (`components/hud/haptic`) on main actions.
 
+**Size:** the owner wants things small and mature. Inside apps, follow "Small and refined" in `ekpoma-life-ui` (32px tools, 40px inputs, weights 400 to 600); it wins over the bigger sizes above.
+
 ## 3. Our look (tokens in `app/globals.css`, never hard-coded)
 - Text `--ink` / `--ink-2` / `--ink-3`; surfaces `--paper`, `--fill`, `--fill-2`; hairlines `--line`; floating glass `rgb(var(--glass-rgb) / a)`.
 - One blue: `--primary` for primary buttons, links, selected states. Green `--ok` for money gained and success, `--bad` for danger. No purple/other brand colours copied from other games.

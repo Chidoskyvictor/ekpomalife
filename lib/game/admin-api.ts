@@ -40,3 +40,12 @@ export type GigReportRow = { id: string; gigId: string | null; gigTitle: string 
 export const fetchGigDisputes = () => apiGet<{ ok: true; disputes: GigDisputeRow[]; reports: GigReportRow[] }>('/admin/gigs/disputes')
 export const adminResolveGig = (id: string, to: 'worker' | 'owner') => apiPost<{ ok: true }>(`/admin/gigs/${encodeURIComponent(id)}/resolve`, { to })
 export const adminHideGig = (id: string, hidden: boolean) => apiPost<{ ok: true }>(`/admin/gigs/${encodeURIComponent(id)}/hide`, { hidden })
+
+/** ICT challenges: the funnel, and payouts held for a look. */
+export type IctOverview = {
+  events: { name: string; week: number; total: number }[]
+  held: { friendId: string; friend: string; sharer: string | null; reason: string | null; amount: number; at: string }[]
+  paid: number
+}
+export const fetchIctOverview = () => apiGet<{ ok: true } & IctOverview>('/admin/ict')
+export const adminDecideIctReward = (friendId: string, pay: boolean) => apiPost<{ ok: true }>(`/admin/ict/rewards/${encodeURIComponent(friendId)}/${pay ? 'pay' : 'refuse'}`, {})

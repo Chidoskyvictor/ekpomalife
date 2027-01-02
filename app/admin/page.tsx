@@ -55,6 +55,9 @@ export default function AdminPage() {
         <Link href="/admin/spaces" className="text-[#1a6fb0] underline">
           Spaces reports
         </Link>
+        <Link href="/admin/ict" className="text-[#1a6fb0] underline">
+          ICT challenges
+        </Link>
         <Link href="/admin/gigs" className="text-[#1a6fb0] underline">
           Gigs disputes
         </Link>

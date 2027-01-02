@@ -10,6 +10,8 @@ import {
   type WallpaperId,
 } from '@/lib/game/phone'
 import { fetchChatSettings, saveChatSettings } from '@/lib/game/hostels-api'
+import { EMAIL_REWARD_EVENT } from '@/components/hud/email-reward'
+import { fetchIctAccount, naira } from '@/lib/game/ict-api'
 import { fetchFamily, saveHideStatus } from '@/lib/game/family-api'
 import { notificationsSupported, setNotifications, useNotificationsOn } from '@/lib/notify'
 import { replayTour } from '@/lib/game/coach-api'
@@ -38,6 +40,7 @@ export function SettingsApp({
 
   return (
     <div>
+      <EmailToConfirm />
       <h3 className={phoneStyles.sectionTitle}>Wallpaper</h3>
       <div className={styles.swatchRow}>
         {(Object.keys(WALLPAPERS) as WallpaperId[]).map((id) => (
@@ -119,6 +122,27 @@ export function SettingsApp({
 }
 
 /** Light / Dark / Auto (follows the device). Saved on this device only. */
+/** Only there while an ICT reward waits on your email. */
+function EmailToConfirm() {
+  const [waiting, setWaiting] = useState(0)
+  useEffect(() => {
+    let stale = false
+    void fetchIctAccount().then((res) => (res.ok && !res.confirmed && !stale ? setWaiting(res.waiting) : undefined))
+    return () => {
+      stale = true
+    }
+  }, [])
+  if (!waiting) return null
+  return (
+    <>
+      <h3 className={phoneStyles.sectionTitle}>Email</h3>
+      <button type="button" className={phoneStyles.smallPill} onClick={() => window.dispatchEvent(new Event(EMAIL_REWARD_EVENT))}>
+        Confirm it to unlock {naira(waiting)}
+      </button>
+    </>
+  )
+}
+
 function ThemeChoice() {
   const pref = useThemePref()
   const options: { id: ThemePref; label: string }[] = [

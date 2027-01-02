@@ -1,7 +1,7 @@
 'use client'
 
-import { Settings2 } from 'lucide-react'
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { ChevronDown, MapPin, Music, Sparkles, Volume2, VolumeX } from 'lucide-react'
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { SOUND_EVENT, setMusic, useMusicSettings } from '@/lib/audio/music'
 import { useShowMapLabels } from '@/lib/game/map-labels'
 import { useGfxPref, type GfxPref } from '@/lib/game/gfx-quality'
@@ -40,26 +40,55 @@ function useMuted(): [boolean, (v: boolean) => void] {
 const GFX_NEXT: Record<GfxPref, GfxPref> = { auto: 'low', low: 'medium', medium: 'high', high: 'auto' }
 const GFX_LABEL: Record<GfxPref, string> = { auto: 'Auto', low: 'Low', medium: 'Medium', high: 'High' }
 
-function Row({ label, on, onChange }: { label: string; on: boolean; onChange: (v: boolean) => void }) {
+function Tile({
+  icon,
+  label,
+  value,
+  on,
+  onClick,
+}: {
+  icon: ReactNode
+  label: string
+  /** Shown instead of on/off, for a tile that steps through choices. */
+  value?: string
+  on: boolean
+  onClick: () => void
+}) {
   return (
-    <button type="button" role="switch" aria-checked={on} className={styles.row} onClick={() => onChange(!on)}>
-      <span>{label}</span>
-      <span className={`${styles.switch} ${on ? styles.switchOn : ''}`} aria-hidden="true">
-        <span className={styles.knob} />
-      </span>
+    <button
+      type="button"
+      className={`${styles.tile} ${on ? styles.on : ''}`}
+      {...(value ? { 'aria-label': `${label}: ${value}. Tap to change` } : { role: 'switch', 'aria-checked': on, 'aria-label': label })}
+      onClick={onClick}
+    >
+      {icon}
+      <span className={styles.name}>{label}</span>
+      <span className={styles.value}>{value ?? (on ? 'On' : 'Off')}</span>
     </button>
   )
 }
 
-/** Round settings button under the top bar: Music, Sound and map labels (saved on this device). */
-/** `inline`: sits in a row that centres its items (no top offset of its own). */
-export function SettingsMenu({ inline = false }: { inline?: boolean } = {}) {
-  const [open, setOpen] = useState(false)
-  const root = useRef<HTMLDivElement>(null)
+/** Music, sound, map labels and home graphics as tiles: yellow when on (saved on this device). */
+export function QuickControls() {
   const music = useMusicSettings()
   const [muted, setMuted] = useMuted()
   const [showLabels, setShowLabels] = useShowMapLabels()
   const [gfx, setGfx] = useGfxPref()
+  const icon = { size: 20, strokeWidth: 2.2, 'aria-hidden': true } as const
+  return (
+    <div className={styles.tiles} role="group" aria-label="Quick controls">
+      <Tile icon={<Music {...icon} />} label="Music" on={music.on} onClick={() => setMusic({ on: !music.on })} />
+      <Tile icon={muted ? <VolumeX {...icon} /> : <Volume2 {...icon} />} label="Sound" on={!muted} onClick={() => setMuted(!muted)} />
+      <Tile icon={<MapPin {...icon} />} label="Labels" on={showLabels} onClick={() => setShowLabels(!showLabels)} />
+      <Tile icon={<Sparkles {...icon} />} label="Graphics" value={GFX_LABEL[gfx]} on={false} onClick={() => setGfx(GFX_NEXT[gfx])} />
+    </div>
+  )
+}
+
+/** Desktop: the arrow at the end of the top bar drops the same tiles down. Phones have them in top-panel.tsx. */
+export function SettingsMenu() {
+  const [open, setOpen] = useState(false)
+  const root = useRef<HTMLDivElement>(null)
 
   // Tap anywhere outside closes it
   useEffect(() => {
@@ -82,26 +111,20 @@ export function SettingsMenu({ inline = false }: { inline?: boolean } = {}) {
   const stop = (e: React.SyntheticEvent) => e.stopPropagation()
 
   return (
-    <div ref={root} className={inline ? `${styles.root} ${styles.inline}` : styles.root} onPointerDown={stop} onPointerUp={stop} onClick={stop}>
+    <div ref={root} className={styles.root} onPointerDown={stop} onPointerUp={stop} onClick={stop}>
       <button
         type="button"
         className={styles.trigger}
-        aria-label="Settings"
+        aria-label="Quick controls"
         aria-expanded={open}
         aria-haspopup="true"
         onClick={() => setOpen((v) => !v)}
       >
-        <Settings2 size={20} aria-hidden="true" />
+        <ChevronDown size={18} strokeWidth={2.6} aria-hidden="true" />
       </button>
       {open ? (
-        <div className={styles.menu} role="group" aria-label="Settings">
-          <Row label="Music" on={music.on} onChange={(v) => setMusic({ on: v })} />
-          <Row label="Sound" on={!muted} onChange={(v) => setMuted(!v)} />
-          <Row label="Map labels" on={showLabels} onChange={setShowLabels} />
-          <button type="button" className={styles.row} aria-label={`Home graphics: ${GFX_LABEL[gfx]}. Tap to change`} onClick={() => setGfx(GFX_NEXT[gfx])}>
-            <span>Home graphics</span>
-            <span>{GFX_LABEL[gfx]}</span>
-          </button>
+        <div className={styles.menu}>
+          <QuickControls />
         </div>
       ) : null}
     </div>

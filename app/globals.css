@@ -115,6 +115,14 @@
   --nav-muted: #5b6472;
   --nav-active: #ffc23a;
   --nav-on-active: #13203a;
+  /* Messages: the page behind, the rounded card the chat sits in, and the two bubbles */
+  --chat-page: #e6ebf3;
+  --chat-card: #ffffff;
+  --chat-theirs: #edf0f5;
+  --chat-mine: #ffdc85;
+  --chat-mine-ink: #13203a;
+  --chat-read: #0b5cc4;
+  --chat-online: #0f7a3a;
   --z-hud: 30;
   --z-drawer: 60;
   --z-modal: 80;
@@ -138,6 +146,11 @@
   --nav-edge: #35528c;
   --nav-ink: #f5f1e8;
   --nav-muted: #a9b6cc;
+  --chat-page: #13203a;
+  --chat-card: #1e3156;
+  --chat-theirs: #2a4170;
+  --chat-mine: #ffc23a;
+  --chat-online: #3ddc97;
   --background: oklch(0.17 0.01 260);
   --foreground: oklch(0.95 0.005 260);
   --card: oklch(0.22 0.008 260);

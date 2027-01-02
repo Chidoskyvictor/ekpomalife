@@ -1,9 +1,9 @@
-/* Same row as the missions card, right side, left of the round filter button. Off-screen until a new message arrives. */
+/* Same row as the missions card, right side, Off-screen until a new message arrives. */
 .wrap {
   position: absolute;
   z-index: calc(var(--z-hud) + 2);
-  right: calc(max(12px, env(safe-area-inset-right)) + 56px);
-  top: calc(max(12px, env(safe-area-inset-top)) + 94px);
+  right: max(12px, env(safe-area-inset-right));
+  top: calc(max(12px, env(safe-area-inset-top)) + 50px);
   pointer-events: none;
   /* Slides in a short way only: parked further out it widened the page past the screen, and a
      focused text box then scrolled the whole game sideways */

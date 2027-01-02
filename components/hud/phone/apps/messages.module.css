@@ -1,12 +1,13 @@
-/* Phone → Messages, iMessage-style. Light surface (AppFrame bare). */
+/* Phone → Messages. A small strip on a tinted page, and a sheet under it that fills the screen (rounded at the top only). */
 
 .screen {
   display: flex;
   height: 100%;
   min-height: 0;
   flex-direction: column;
-  background: var(--paper);
+  background: var(--chat-page);
   color: var(--ink);
+  --ink-3: #667085;
 }
 
 .scroll {
@@ -29,67 +30,17 @@
   color: #b42318;
 }
 
-/* —— List header —— */
-.topBar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 8px;
-}
-
-.topActions {
-  display: flex;
-  gap: 6px;
-}
-
-.navBack {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  flex: none;
-  border: 0;
-  border-radius: var(--r-pill);
-  background: transparent;
-  color: #007aff;
-  cursor: pointer;
-}
-
 .iconBtn {
   position: relative;
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: 32px;
+  height: 32px;
   border: 0;
   border-radius: var(--r-pill);
   background: var(--fill);
-  color: #007aff;
+  color: var(--ink);
   cursor: pointer;
-}
-
-.iconBadge {
-  position: absolute;
-  top: -3px;
-  right: -3px;
-  min-width: 17px;
-  height: 17px;
-  padding: 0 4px;
-  border: 2px solid #fff;
-  border-radius: var(--r-pill);
-  background: #ff3b30;
-  color: #fff;
-  font-size: 12px;
-  font-weight: 800;
-  line-height: 13px;
-  text-align: center;
-}
-
-.largeTitle {
-  margin: 2px 16px 8px;
-  font-size: 26px;
-  font-weight: 800;
-  letter-spacing: -0.02em;
 }
 
 .searchField {
@@ -146,7 +97,7 @@
 }
 
 .dotOn {
-  background: #007aff;
+  background: var(--nav-active);
 }
 
 .groupIcon {
@@ -177,7 +128,7 @@
   flex-direction: column;
   gap: 2px;
   padding-bottom: 8px;
-  border-bottom: 1px solid #ececf0;
+  border-bottom: 1px solid var(--line);
 }
 
 .chatTop {
@@ -220,12 +171,6 @@
   -webkit-line-clamp: 2;
 }
 
-.divider {
-  height: 6px;
-  margin: 2px 0;
-  background: var(--fill);
-}
-
 .empty {
   display: flex;
   flex-direction: column;
@@ -253,8 +198,8 @@
   padding: 9px 16px;
   border: 0;
   border-radius: var(--r-pill);
-  background: #007aff;
-  color: #fff;
+  background: var(--nav-active);
+  color: var(--nav-on-active);
   font: inherit;
   font-size: 14px;
   font-weight: 650;
@@ -262,65 +207,6 @@
 }
 
 /* —— Nav bar (inside a chat / compose / lists) —— */
-.navBar {
-  display: grid;
-  grid-template-columns: 44px 1fr 44px;
-  align-items: center;
-  min-height: 44px;
-  padding: 0 6px;
-  border-bottom: 1px solid #ececf0;
-  background: rgba(249, 249, 251, 0.96);
-}
-
-.navTitle {
-  display: flex;
-  min-width: 0;
-  justify-content: center;
-  font-size: 15px;
-  font-weight: 650;
-}
-
-.navRight {
-  display: flex;
-  justify-content: flex-end;
-}
-
-.navSpacer {
-  width: 34px;
-}
-
-.textBtn {
-  border: 0;
-  background: transparent;
-  color: #007aff;
-  font: inherit;
-  font-size: 14px;
-  cursor: pointer;
-}
-
-.peerTitle {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  align-items: center;
-  gap: 1px;
-  padding: 4px 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-
-.peerName {
-  max-width: 100%;
-  overflow: hidden;
-  font-size: 12px;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .groupTitle {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -328,36 +214,6 @@
 }
 
 /* —— Compose —— */
-.toField {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 40px;
-  padding: 0 14px;
-  border-bottom: 1px solid #ececf0;
-}
-
-.toLabel {
-  color: var(--ink-3);
-  font-size: 14px;
-}
-
-.at {
-  color: #007aff;
-  font-weight: 650;
-}
-
-.toField input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
-  font-size: 15px;
-  outline: none;
-}
-
 .screen .personRow {
   display: flex;
   align-items: center;
@@ -421,7 +277,7 @@
   border: 0;
   border-radius: var(--r-pill);
   background: var(--fill);
-  color: #007aff;
+  color: var(--primary);
   font: inherit;
   font-size: 13px;
   font-weight: 650;
@@ -531,19 +387,6 @@
   justify-content: flex-end;
 }
 
-.avatarBtn {
-  flex: none;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  cursor: pointer;
-}
-
-.avatarSpacer {
-  width: 28px;
-  flex: none;
-}
-
 .bubbleWrap {
   display: flex;
   min-width: 0;
@@ -568,15 +411,15 @@
   max-width: 100%;
   padding: 7px 12px;
   border-radius: var(--r-lg);
-  background: #e9e9eb;
+  background: var(--chat-theirs);
   color: var(--ink);
   cursor: pointer;
 }
 
 .bubbleMine {
   max-width: 76%;
-  background: #007aff;
-  color: #fff;
+  background: var(--chat-mine);
+  color: var(--chat-mine-ink);
   cursor: default;
 }
 
@@ -588,68 +431,6 @@
   white-space: pre-wrap;
 }
 
-.menu {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 2px 0 0 8px;
-}
-
-.menuTime {
-  color: var(--ink-3);
-  font-size: 12px;
-}
-
-.report {
-  padding: 4px 10px;
-  border: 0;
-  border-radius: var(--r-pill);
-  background: var(--paper);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
-  color: #ff3b30;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 650;
-  cursor: pointer;
-}
-
-/* —— Composer —— */
-.composer {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 8px 10px 6px;
-  border-top: 1px solid #ececf0;
-  background: rgba(249, 249, 251, 0.96);
-}
-
-.composerRow {
-  display: flex;
-  align-items: flex-end;
-  gap: 8px;
-}
-
-.input {
-  flex: 1;
-  min-height: 44px;
-  max-height: 120px;
-  padding: 11px 16px;
-  border: 1px solid #d1d1d6;
-  border-radius: var(--r-lg);
-  background: var(--paper);
-  color: var(--ink);
-  font: inherit;
-  /* 16px stops iPhone Safari zooming the page when the box is tapped */
-  font-size: 16px;
-  line-height: 1.3;
-  resize: none;
-  outline: none;
-}
-
-.input:focus {
-  border-color: #007aff;
-}
-
 .send {
   display: grid;
   place-items: center;
@@ -658,8 +439,8 @@
   flex: none;
   border: 0;
   border-radius: var(--r-pill);
-  background: #007aff;
-  color: #fff;
+  background: var(--nav-active);
+  color: var(--nav-on-active);
   cursor: pointer;
 }
 
@@ -687,7 +468,7 @@
   justify-content: center;
   gap: 8px;
   padding: 2px 10px 8px;
-  border-bottom: 1px solid #ececf0;
+  border-bottom: 1px solid var(--line);
 }
 
 .pill {
@@ -776,7 +557,7 @@
 
 .stickerBtnOn {
   background: #e6f0ff;
-  color: #007aff;
+  color: var(--primary);
 }
 
 .stickerTray {
@@ -786,7 +567,7 @@
   max-height: 168px;
   padding: 8px;
   overflow-y: auto;
-  border-top: 1px solid #ececf0;
+  border-top: 1px solid var(--line);
   background: light-dark(#f9f9fb, color-mix(in oklab, #f9f9fb 16%, #1c1c1e));
 }
 
@@ -1075,7 +856,7 @@
   bottom: 0;
   width: 12px;
   height: 12px;
-  border: 2px solid #fff;
+  border: 2px solid var(--paper);
   border-radius: var(--r-pill);
   background: #22c55e;
 }
@@ -1085,7 +866,7 @@
 }
 
 .chatTimeUnread {
-  color: #007aff;
+  color: var(--ink);
   font-weight: 700;
 }
 
@@ -1112,8 +893,8 @@
   height: 20px;
   padding: 0 6px;
   border-radius: var(--r-pill);
-  background: #007aff;
-  color: #fff;
+  background: var(--nav-active);
+  color: var(--nav-on-active);
   font-size: 11px;
   font-weight: 800;
   line-height: 20px;
@@ -1131,35 +912,6 @@
   letter-spacing: 0.02em;
 }
 
-/* —— Chat header: one slim row —— */
-.chatHead {
-  position: relative;
-  z-index: 3;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 50px;
-  padding: 3px 6px;
-  border-bottom: 1px solid #ececf0;
-  background: rgba(249, 249, 251, 0.97);
-}
-
-.chatHeadWho {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  align-items: center;
-  gap: 9px;
-  padding: 2px 4px;
-  border: 0;
-  border-radius: var(--r-md);
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
 .chatHeadText {
   display: flex;
   min-width: 0;
@@ -1167,21 +919,8 @@
   line-height: 1.2;
 }
 
-.chatHeadName {
-  overflow: hidden;
-  font-size: 15px;
-  font-weight: 700;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.chatHeadSeen {
-  color: var(--ink-3);
-  font-size: 11.5px;
-}
-
 .chatHeadOnline {
-  color: #16a34a;
+  color: var(--chat-online);
   font-weight: 600;
 }
 
@@ -1209,7 +948,8 @@
   padding: 6px;
   border-radius: var(--r-lg);
   background: var(--paper);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18);
+  border: 1px solid var(--line);
+  box-shadow: 0 3px 0 var(--line);
 }
 
 .moreMenu button {
@@ -1231,29 +971,6 @@
 
 .moreMenu button:active {
   background: var(--fill);
-}
-
-.nairaIcon {
-  display: inline-grid;
-  width: 16px;
-  place-items: center;
-  font-weight: 800;
-}
-
-/* ₦ next to the message box (send money) */
-.moneyBtn {
-  display: grid;
-  flex: none;
-  width: 44px;
-  height: 44px;
-  place-items: center;
-  border: 0;
-  border-radius: var(--r-pill);
-  background: linear-gradient(145deg, #f7c948, #d9a21b);
-  color: #3b2a00;
-  font-size: 16px;
-  font-weight: 900;
-  cursor: pointer;
 }
 
 /* —— Bubbles: time inside, bottom-right —— */
@@ -1454,28 +1171,6 @@
   display: inline;
 }
 
-/* "This chat is private…" note at the top of a chat (WhatsApp style) */
-.privacyNote {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  align-self: center;
-  max-width: 88%;
-  margin: 6px auto 10px;
-  padding: 6px 10px;
-  border-radius: var(--r-sm);
-  background: #fff6d6;
-  color: #6b5a1e;
-  font-size: 11.5px;
-  font-weight: 600;
-  line-height: 1.35;
-  text-align: center;
-}
-.privacyNote svg {
-  flex: none;
-  margin-top: 2px;
-}
-
 /* "@x said Hello" from a quick action in person: a slim line in the middle (no reply, no swipe) */
 .nudge {
   align-self: center;
@@ -1594,7 +1289,7 @@
   margin: 0 0 5px;
   padding: 4px 8px;
   border: 0;
-  border-left: 3px solid #007aff;
+  border-left: 3px solid var(--nav-active);
   border-radius: var(--r-sm);
   background: rgba(0, 0, 0, 0.07);
   color: inherit;
@@ -1607,7 +1302,7 @@
 
 .quote strong {
   overflow: hidden;
-  color: #007aff;
+  color: var(--primary);
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1621,12 +1316,12 @@
 }
 
 .bubbleMine .quote {
-  border-left-color: #fff;
-  background: rgba(255, 255, 255, 0.2);
+  border-left-color: var(--chat-mine-ink);
+  background: rgba(19, 32, 58, 0.1);
 }
 
 .bubbleMine .quote strong {
-  color: #fff;
+  color: inherit;
 }
 
 /* Composer: "Replying to …" strip */
@@ -1635,7 +1330,7 @@
   align-items: center;
   gap: 8px;
   padding: 4px 4px 4px 10px;
-  border-left: 3px solid #007aff;
+  border-left: 3px solid var(--nav-active);
   border-radius: var(--r-sm);
   background: light-dark(#ececf0, color-mix(in oklab, #ececf0 16%, #1c1c1e));
 }
@@ -1650,7 +1345,7 @@
 }
 
 .replyText strong {
-  color: #007aff;
+  color: var(--primary);
 }
 
 .replyText span {
@@ -1673,121 +1368,12 @@
   cursor: pointer;
 }
 
-/* Reaction picker (under the message) */
-.pickerRow {
-  position: relative;
-  z-index: 5;
-  display: flex;
-  max-width: calc(100% - 8px);
-  flex-wrap: wrap;
-  justify-content: center;
-  align-self: flex-start;
-  margin: -2px 0 2px 36px;
-  padding: 0 4px;
-  border-radius: var(--r-pill);
-  background: var(--paper);
-  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.18);
-}
-
-.pickerMine {
-  align-self: flex-end;
-  margin: -2px 0 2px;
-}
-
-.pickEmoji {
-  width: 40px;
-  height: 44px;
-  border: 0;
-  border-radius: var(--r-pill);
-  background: transparent;
-  font-size: 24px;
-  line-height: 1;
-  cursor: pointer;
-  transition: transform 0.12s;
-}
-
-.pickCopy {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 36px;
-  margin: 4px 2px 4px 6px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: var(--r-pill);
-  background: #1d6ff2;
-  color: #fff;
-  font: inherit;
-  font-size: 14px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.pickCopy:active {
-  transform: scale(0.95);
-}
-
-.copiedToast {
-  position: fixed;
-  left: 50%;
-  bottom: calc(96px + env(safe-area-inset-bottom));
-  z-index: 9999;
-  padding: 10px 16px;
-  border-radius: 999px;
-  background: rgba(17, 24, 39, 0.92);
-  color: #fff;
-  font-size: 14px;
-  font-weight: 600;
-  white-space: nowrap;
-  transform: translateX(-50%);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
-  pointer-events: none;
-  animation: copiedIn 0.18s ease-out;
-}
-
-.copiedToastIn {
-  position: absolute;
-  bottom: calc(76px + env(safe-area-inset-bottom));
-}
-
 @keyframes copiedIn {
   from { opacity: 0; transform: translate(-50%, 8px); }
   to { opacity: 1; transform: translate(-50%, 0); }
 }
 
-.pickEmoji:active {
-  transform: scale(1.25);
-}
-
-.pickEmojiOn {
-  background: light-dark(#e5f1ff, color-mix(in oklab, #e5f1ff 16%, #1c1c1e));
-}
-
-/* Chip at the bubble's bottom corner */
-.chip {
-  position: relative;
-  z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  align-self: flex-start;
-  margin: -9px 0 0 10px;
-  min-height: 22px;
-  padding: 1px 7px;
-  border: 1px solid #ececf0;
-  border-radius: var(--r-pill);
-  background: var(--paper);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14);
-  font-size: 13px;
-  line-height: 1.2;
-  cursor: pointer;
-}
-
-.chipMine {
-  align-self: flex-end;
-  margin: -9px 10px 0 0;
-}
-
+/* Reactions on the bubble's bottom corner: one pill per emoji, yours in yellow */
 .chipCount {
   color: var(--ink-2);
   font-size: 11px;
@@ -1853,7 +1439,7 @@
 }
 
 .tickOnDark {
-  color: rgba(255, 255, 255, 0.75);
+  color: color-mix(in srgb, var(--chat-mine-ink) 62%, transparent);
 }
 
 .tickRead {
@@ -1861,7 +1447,7 @@
 }
 
 .tickOnDark.tickRead {
-  color: #6fe3ff;
+  color: var(--chat-read);
 }
 
 .tickRow {
@@ -1893,7 +1479,7 @@
   padding: 0 14px;
   border-radius: var(--r-lg);
   background: var(--paper);
-  border: 1px solid #d1d1d6;
+  border: 1px solid var(--line);
   color: var(--ink);
   font-size: 15px;
 }
@@ -1960,7 +1546,7 @@
 }
 
 .voiceMine {
-  color: #fff;
+  color: var(--chat-mine-ink);
 }
 
 .voicePlayWrap {
@@ -1976,13 +1562,14 @@
   border: 0;
   border-radius: var(--r-pill);
   background: var(--paper);
-  color: #007aff;
+  color: var(--ink);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
   cursor: pointer;
 }
 
 .voiceMine .voicePlay {
-  color: #007aff;
+  background: #fff;
+  color: var(--chat-mine-ink);
 }
 
 .voiceBadge {
@@ -1993,16 +1580,16 @@
   width: 18px;
   height: 18px;
   place-items: center;
-  border: 2px solid #e9e9eb;
+  border: 2px solid var(--chat-theirs);
   border-radius: var(--r-pill);
-  background: #007aff;
-  color: #fff;
+  background: var(--nav-active);
+  color: var(--nav-on-active);
 }
 
 .voiceMine .voiceBadge {
-  border-color: #007aff;
-  background: var(--paper);
-  color: #007aff;
+  border-color: var(--chat-mine);
+  background: #fff;
+  color: var(--chat-mine-ink);
 }
 
 .voiceSpin {
@@ -2064,7 +1651,7 @@
 }
 
 .voiceMine .voiceKnob {
-  background: #007aff;
+  background: var(--chat-mine);
 }
 
 .voiceMeta {
@@ -2095,7 +1682,7 @@
 }
 
 .voiceMine .voiceSpeed {
-  background: rgba(255, 255, 255, 0.25);
+  background: rgba(19, 32, 58, 0.12);
 }
 
 /* Hold-to-record lock (slide up like WhatsApp) */
@@ -2145,24 +1732,618 @@
   cursor: pointer;
 }
 
-/* ₦ Send money in the chat header, beside ⋯ */
-.headMoney {
+
+/* Dark mode is navy in here: the shared surface tokens follow, so sheets and menus match the card */
+:global(:root[data-theme='dark']) .screen {
+  --paper: var(--chat-card);
+  --fill: var(--chat-theirs);
+  --line: #35528c;
+  --ink: #f5f1e8;
+  --ink-2: #c4cee0;
+  --ink-3: #a9b6cc;
+}
+
+/* —— The strip on top: who you're with, and small tools —— */
+.strip {
+  position: relative;
+  z-index: 4;
+  display: flex;
+  flex: none;
+  min-height: 48px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px 8px;
+}
+
+.stripText {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: baseline;
+  gap: 7px;
+  padding-left: 4px;
+}
+
+.stripTitle {
+  margin: 0;
+  overflow: hidden;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stripSub {
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* Small to look at (32px), a full thumb to tap: the ::after adds the rest */
+.strip > button,
+.tool {
+  position: relative;
+  display: inline-flex;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--nav-line);
+  border-radius: var(--r-pill);
+  background: var(--chat-card);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.strip > button::after,
+.tool::after {
+  position: absolute;
+  inset: -8px -3px;
+  content: '';
+}
+
+.nairaMark {
+  display: inline-block;
+}
+
+/* lucide draws the back arrow at 24 for every app; smaller here */
+.strip > button:first-child svg {
+  width: 18px;
+  height: 18px;
+  margin-left: -1px;
+}
+
+/* A count sits beside its icon, never on top of it */
+.strip > .toolWide {
+  width: auto;
+  gap: 5px;
+  padding: 0 10px 0 9px;
+}
+
+.toolCount {
+  color: #c4291f;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+:global(:root[data-theme='dark']) .toolCount {
+  color: #ff9a90;
+}
+
+.strip > .toolMain {
+  border-color: transparent;
+  background: var(--nav-active);
+  color: var(--nav-on-active);
+}
+
+.strip > .toolNaira {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* —— The page under the strip: edge to edge, down to the bottom, rounded only at the top —— */
+.pane,
+.screen > .scroll {
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+  border-radius: 24px 24px 0 0;
+  background: var(--chat-card);
+}
+
+.pane {
+  display: flex;
+  flex-direction: column;
+}
+
+.screen > .scroll {
+  overflow-y: auto;
+  padding: 12px 6px;
+}
+
+.pane > .searchField {
+  flex: none;
+  height: 38px;
+  gap: 8px;
+  margin: 14px 14px 4px;
+  padding: 0 4px 0 12px;
+  border: 1px solid transparent;
+  border-radius: var(--r-pill);
+  transition: border-color 150ms ease;
+}
+
+.pane > .searchField:focus-within {
+  border-color: var(--nav-active);
+}
+
+/* 16px while typing stops iPhone Safari zooming the page */
+.pane > .searchField input {
+  height: 100%;
+  font-size: 16px;
+}
+
+.pane > .searchField input::placeholder {
+  color: var(--ink-3);
+  font-size: 14px;
+  opacity: 1;
+}
+
+.searchClear {
   display: grid;
-  width: 36px;
-  height: 36px;
+  width: 30px;
+  height: 30px;
   flex: none;
   place-items: center;
   border: 0;
   border-radius: var(--r-pill);
-  background: linear-gradient(145deg, #f7c948, #d9a21b);
-  color: #3b2a00;
-  font-size: 17px;
-  font-weight: 800;
+  background: transparent;
+  color: var(--ink-3);
   cursor: pointer;
 }
 
-/* Keep the mic/send button off the phone's rounded edge */
-.composerRow > .send:last-child,
-.composerRow > .micWrap:last-child {
-  margin-right: 4px;
+.listLabel {
+  margin: 0;
+  padding: 12px 16px 4px;
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.searchNote {
+  margin: 0;
+  padding: 4px 16px 12px;
+  color: var(--ink-3);
+  font-size: 14px;
+}
+
+.addTag {
+  display: inline-flex;
+  height: 28px;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 0 11px 0 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* The + inside the message box */
+.field > button {
+  width: 36px;
+  height: 38px;
+}
+
+.field > button svg {
+  width: 19px;
+  height: 19px;
+  stroke-width: 1.75;
+}
+
+/* Chat rows: quiet weights, the unread one steps forward */
+.pane .chatRow {
+  gap: 12px;
+  padding: 9px 16px;
+}
+
+.pane .chatText {
+  padding: 0;
+  border: 0;
+}
+
+.pane .chatTitle {
+  font-weight: 500;
+  letter-spacing: -0.005em;
+}
+
+.pane .chatTitleUnread {
+  font-weight: 600;
+}
+
+.pane .groupIcon {
+  width: 40px;
+  height: 40px;
+}
+
+/* Who you're talking to, in the strip */
+.who {
+  min-width: 0;
+  flex: 1;
+}
+
+.chatHeadWho {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 0 0 2px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.who .onlineDot {
+  width: 11px;
+  height: 11px;
+}
+
+.chatHeadName {
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chatHeadSeen {
+  color: var(--ink-3);
+  font-size: 12px;
+  line-height: 1.25;
+}
+
+.strip .chatHeadOnline {
+  color: var(--chat-online);
+  font-weight: 500;
+}
+
+.strip .moreMenu {
+  min-width: 184px;
+  padding: 5px;
+  border-radius: 18px;
+}
+
+.strip .moreMenu button {
+  min-height: 40px;
+  border-radius: 13px;
+  font-weight: 500;
+}
+
+.messages {
+  padding: 14px 14px 8px;
+}
+
+/* Short chats sit at the bottom, next to the message box */
+.messages > :first-child {
+  margin-top: auto;
+}
+
+.privacyNote {
+  max-width: 92%;
+  align-self: center;
+  margin: 6px 0 10px;
+  padding: 0 14px;
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.45;
+  text-align: center;
+}
+
+/* The time floats in the last line, so the bubble has to wrap around it */
+.bubble {
+  display: flow-root;
+}
+
+.privacyNote svg {
+  display: inline;
+  margin-right: 5px;
+  vertical-align: -1px;
+}
+
+/* —— Typing: dots where their message will land —— */
+.typingBubble {
+  display: flex;
+  height: 34px;
+  align-items: center;
+  gap: 4px;
+  padding: 0 13px;
+  border-radius: var(--r-lg);
+  background: var(--chat-theirs);
+}
+
+.typingBubble i {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--r-pill);
+  background: var(--ink-2);
+  animation: typingDot 1.1s ease-in-out infinite;
+}
+
+.typingBubble i:nth-child(2) {
+  animation-delay: 0.16s;
+}
+
+.typingBubble i:nth-child(3) {
+  animation-delay: 0.32s;
+}
+
+@keyframes typingDot {
+  0%,
+  65%,
+  100% {
+    opacity: 0.4;
+    transform: none;
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .typingBubble i {
+    animation: none;
+  }
+}
+
+/* —— The message box —— */
+.composer {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 12px 8px;
+}
+
+.composer[hidden] {
+  display: none;
+}
+
+/* In place of the message box while you have them blocked */
+.blockedBar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  margin: 6px 12px 8px;
+  padding: 4px 4px 4px 18px;
+  border-radius: 28px;
+  background: var(--chat-theirs);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.blockedBar span {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.blockedBar button {
+  min-height: 44px;
+  flex: none;
+  padding: 0 18px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--nav-active);
+  color: var(--nav-on-active);
+  font: inherit;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.composerRow {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.field {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: flex-end;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--chat-card);
+  transition: border-color 150ms ease;
+}
+
+.field[hidden] {
+  display: none;
+}
+
+.field:focus-within {
+  border-color: var(--nav-active);
+}
+
+.input {
+  min-width: 0;
+  min-height: 38px;
+  max-height: 120px;
+  flex: 1;
+  padding: 8px 4px 8px 14px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  /* 16px stops iPhone Safari zooming the page when the box is tapped */
+  font-size: 16px;
+  line-height: 1.3;
+  outline: none;
+  resize: none;
+}
+
+.input::placeholder {
+  font-size: 15px;
+  color: var(--ink-3);
+  opacity: 1;
+}
+
+.composer .send {
+  position: relative;
+  width: 40px;
+  height: 40px;
+}
+
+.composer .send.micOn {
+  box-shadow: none;
+  color: #fff;
+  transform: scale(1.18) !important;
+}
+
+.composer .recStrip {
+  min-height: 40px;
+  border-radius: 20px;
+}
+
+/* Nothing on this screen can be text-selected by a hold (Copy is in the menu); you can still type and edit */
+.messages,
+.chatRow {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.chatRow {
+  touch-action: pan-y;
+}
+
+.bubble > .gone {
+  white-space: nowrap;
+  display: inline-flex !important;
+  align-items: center;
+  gap: 6px;
+  font-style: italic;
+  opacity: 0.75;
+}
+
+.bubbleGone {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  border: 1px dashed var(--line);
+  background: transparent;
+  color: var(--ink-2);
+}
+
+.chipRow {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  gap: 3px;
+  align-self: flex-start;
+  margin: -8px 0 0 10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+/* Small to look at, easy to tap */
+.chipRow::after {
+  position: absolute;
+  inset: -8px -10px -14px;
+  content: '';
+}
+
+.chip {
+  display: inline-flex;
+  min-width: 30px;
+  height: 26px;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 0 6px;
+  border: 2px solid var(--chat-card);
+  border-radius: var(--r-pill);
+  background: var(--chat-theirs);
+  font-size: 15px;
+  line-height: 1;
+}
+
+.chipYours {
+  background: var(--nav-active);
+  color: var(--nav-on-active);
+}
+
+.chipYours .chipCount {
+  color: inherit;
+}
+
+.chipMine {
+  align-self: flex-end;
+  margin: -8px 10px 0 0;
+}
+
+.copiedToast {
+  position: absolute;
+  bottom: 92px;
+  left: 50%;
+  z-index: 40;
+  width: max-content;
+  max-width: 86%;
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: #13203a;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: center;
+  transform: translateX(-50%);
+  pointer-events: none;
+  animation: copiedIn 0.18s ease-out;
+}
+
+:global(:root[data-theme='dark']) .copiedToast {
+  background: #f5f1e8;
+  color: #13203a;
+}
+
+/* Sheets inside Messages share the card's corners */
+.screen .sheet {
+  border-radius: 24px 24px 0 0;
+}
+
+/* Profile, Notifications, Neighbours: the same small strip */
+.screen > header {
+  min-height: 48px;
+  padding: 0 12px 8px;
+  border: 0;
+  background: transparent;
+}
+
+.screen > header h2 {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
 }

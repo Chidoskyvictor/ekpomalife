@@ -10,7 +10,7 @@
 /* —— DJ card (top centre, under the status bar) —— */
 .dj {
   position: absolute;
-  top: calc(env(safe-area-inset-top, 0px) + 72px);
+  top: calc(env(safe-area-inset-top, 0px) + 114px);
   left: 0;
   right: 0;
   display: grid;

@@ -1,24 +1,27 @@
 'use client'
 
 import { PlayerFace } from '@/components/look/player-face'
-import { Bell, Check, CheckCheck, DoorOpen, Heart, Home, MoreHorizontal, Phone, Reply, Search, Send, Smile, SquarePen, User, Users, X, Lock, Mic, ChevronUp, Trash2, Copy } from 'lucide-react'
+import { Bell, Check, CheckCheck, DoorOpen, Heart, Home, MoreHorizontal, Phone, Reply, Search, Send, Smile, Plus, User, Users, X, Lock, Mic, ChevronUp, Trash2, Copy, Ban, Flag, Mail, Pin, PinOff, ShieldOff } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { PlayerProfilePanel } from '@/components/profile/player-profile-panel'
-import { tickFor, useChat, type Tick } from '@/hooks/use-chat'
+import { forgetChat, tickFor, useChat, type Tick } from '@/hooks/use-chat'
 import { useGameOptional } from '@/hooks/use-game'
 import { calls } from '@/components/hud/call-host'
 import { announceFamilyChange, sendFamilyRequest } from '@/lib/game/family-api'
-import { useChatUnread } from '@/hooks/use-chat-unread'
+import { refreshChatUnread, useChatUnread } from '@/hooks/use-chat-unread'
 import { useMyHostel } from '@/hooks/use-hostel'
 import {
   CHAT_MESSAGE_MAX,
   REACTION_EMOJIS,
   TRANSFER_MAX,
   TRANSFER_MIN,
+  clearChat,
   fetchChats,
   fetchNeighbours,
+  markChatRead,
   openDirectChat,
+  pinChat,
   searchPlayers,
   type ChatMessage,
   type ChatReaction,
@@ -27,6 +30,7 @@ import {
   type Neighbour,
   type PlayerCard,
 } from '@/lib/game/hostels-api'
+import { reportPlayer, setBlock } from '@/lib/game/interactions'
 import { PHONE_APPS, type PhoneAppId } from '@/lib/game/phone'
 import { STICKERS, stickerById } from '@/lib/game/stickers'
 import { OPEN_CHAT_EVENT, takePendingChat } from '@/lib/game/open-chat'
@@ -35,17 +39,18 @@ import type { PhoneNotificationsResponse } from '@/lib/game/phone-api'
 import { FamilyRequestCard } from './family-request-card'
 import { AttachButton, AttachSheet, parsePhoto, PhotoBubble, PhotoPreview, PhotoViewer, shrinkPhoto, type PhotoDraft } from './photo-chat'
 import photoStyles from './photo-chat.module.css'
+import { goingTo, Screen } from './chat-motion'
+import motion from './chat-motion.module.css'
+import { HoldMenu, useHold, type HoldItem, type HoldPage } from './hold-menu'
 import { canRecordVoice, clock, useVoiceRecorder, VoiceBubble, VOICE_MAX_MS } from './voice-note'
 import { AppHeader, BackButton } from '../app-header'
 import { AppError, AppLoading } from '../app-state'
-import { ListRow } from '../list-row'
 import styles from './messages.module.css'
 
 type GameNotification = PhoneNotificationsResponse['items'][number]
 
 type View =
   | { name: 'list' }
-  | { name: 'compose' }
   | { name: 'notifications' }
   | { name: 'chat'; chat: ChatSummary }
   | { name: 'neighbours'; chat: ChatSummary }
@@ -147,20 +152,32 @@ export function MessagesApp({
     lastChats = next
     setChatsState(next)
   }
-  const [view, setView] = useState<View>(() => {
+  const [view, show] = useState<View>(() => {
     const chat = takePendingChat()
     return chat ? { name: 'chat', chat } : { name: 'list' }
   })
+  const depth = (v: View) => (v.name === 'list' ? 0 : v.name === 'chat' || v.name === 'notifications' ? 1 : 2)
+  const setView = (next: View) => {
+    goingTo(depth(next) < depth(view) ? 'back' : 'in')
+    show(next)
+  }
   // Asked to open a chat while Messages is already showing
   useEffect(() => {
     const onOpenChat = () => {
       const chat = takePendingChat()
-      if (chat) setView({ name: 'chat', chat })
+      if (!chat) return
+      goingTo('in')
+      show({ name: 'chat', chat })
     }
     window.addEventListener(OPEN_CHAT_EVENT, onOpenChat)
     return () => window.removeEventListener(OPEN_CHAT_EVENT, onOpenChat)
   }, [])
+  // One search for both: your chats, and players you haven't messaged yet
   const [filter, setFilter] = useState('')
+  const [adding, setAdding] = useState(false)
+  const searchBox = useRef<HTMLInputElement>(null)
+  const handle = filter.trim().replace(/^@+/, '')
+  const people = usePeopleSearch(handle)
   const [seen, setSeen] = useState<Set<string>>(() => new Set())
   const totalUnread = useChatUnread()
 
@@ -178,6 +195,8 @@ export function MessagesApp({
   }, [view.name, loadChats, totalUnread, hostel?.id])
 
   const openChat = (chat: ChatSummary) => setView({ name: 'chat', chat })
+  /** The person being held in the list, and the row to lift. */
+  const [held, setHeld] = useState<{ chat: ChatSummary; el: HTMLElement } | null>(null)
   const openProfile = (userId: string) => setView({ name: 'profile', userId, back: view })
 
   if (view.name === 'chat') {
@@ -187,6 +206,10 @@ export function MessagesApp({
         onBack={() => setView({ name: 'list' })}
         onNeighbours={() => setView({ name: 'neighbours', chat: view.chat })}
         onProfile={openProfile}
+        onGone={() => {
+          setChats((chats ?? []).filter((c) => c.id !== view.chat.id))
+          setView({ name: 'list' })
+        }}
         supportMode={supportMode}
       />
     )
@@ -206,16 +229,13 @@ export function MessagesApp({
   }
   if (view.name === 'profile') {
     return (
-      <div className={styles.screen}>
+      <Screen key="profile" className={styles.screen}>
         <NavBar onBack={() => setView(view.back)} title="Profile" />
         <div className={styles.scroll}>
           <PlayerProfilePanel playerId={view.userId} compact />
         </div>
-      </div>
+      </Screen>
     )
-  }
-  if (view.name === 'compose') {
-    return <ComposeView onCancel={() => setView({ name: 'list' })} onOpen={openChat} />
   }
   if (view.name === 'notifications') {
     return (
@@ -243,67 +263,155 @@ export function MessagesApp({
   )
   const pinned = visible.filter((chat) => chat.pinned)
   const rest = visible.filter((chat) => !chat.pinned)
+  const listed = new Set(visible.map((chat) => chat.peer?.userId))
+  const newPeople = people.players.filter((person) => !listed.has(person.userId))
+  const message = async (person: PlayerCard) => {
+    const res = await openDirectChat(person.userId)
+    if (!res.ok) return toast(res.error)
+    setFilter('')
+    openChat(res.chat)
+  }
 
   return (
-    <div className={styles.screen}>
-      <div className={styles.topBar}>
-        <BackButton onBack={onHome} label="Back to home screen" accent="#007aff" />
-        <div className={styles.topActions}>
-          <button
-            type="button"
-            className={styles.iconBtn}
-            aria-label={unseenNotifications ? `Notifications, ${unseenNotifications} new` : 'Notifications'}
-            onClick={() => setView({ name: 'notifications' })}
-          >
-            <Bell size={18} aria-hidden="true" />
-            {unseenNotifications > 0 ? (
-              <span className={styles.iconBadge}>{unseenNotifications > 9 ? '9+' : unseenNotifications}</span>
-            ) : null}
-          </button>
-          <button type="button" className={styles.iconBtn} aria-label="New message" onClick={() => setView({ name: 'compose' })}>
-            <SquarePen size={18} aria-hidden="true" />
-          </button>
+    <Screen className={styles.screen}>
+      <div className={styles.strip}>
+        <BackButton onBack={onHome} label="Back to home screen" />
+        <div className={styles.stripText}>
+          <h2 className={styles.stripTitle}>Messages</h2>
+          {totalUnread > 0 ? <span className={styles.stripSub}>{totalUnread > 99 ? '99+' : totalUnread} unread</span> : null}
+        </div>
+        <button
+          type="button"
+          className={`${styles.tool} ${unseenNotifications ? styles.toolWide : ''}`}
+          aria-label={unseenNotifications ? `Notifications, ${unseenNotifications} new` : 'Notifications'}
+          data-move="ring"
+          onClick={() => setView({ name: 'notifications' })}
+        >
+          <Bell size={16} strokeWidth={1.75} aria-hidden="true" />
+          {unseenNotifications > 0 ? <span className={styles.toolCount}>{unseenNotifications > 9 ? '9+' : unseenNotifications}</span> : null}
+        </button>
+        <button
+          type="button"
+          className={`${styles.tool} ${styles.toolMain}`}
+          aria-label="Add someone"
+          data-move="spin"
+          onClick={() => {
+            setAdding(true)
+            searchBox.current?.focus()
+          }}
+        >
+          <Plus size={17} strokeWidth={2} aria-hidden="true" />
+        </button>
+      </div>
+
+      <div className={styles.pane}>
+        <label className={styles.searchField}>
+          <Search size={16} strokeWidth={1.75} aria-hidden="true" />
+          <input
+            ref={searchBox}
+            value={filter}
+            onChange={(e) => setFilter(e.target.value.slice(0, 40))}
+            onBlur={() => setAdding(false)}
+            placeholder={adding ? 'Type their @username' : 'Search chats or find people'}
+            aria-label="Search your chats, or find people by username"
+            type="search"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+          />
+          {filter ? (
+            <button type="button" className={styles.searchClear} aria-label="Clear search" onClick={() => setFilter('')}>
+              <X size={14} aria-hidden="true" />
+            </button>
+          ) : null}
+        </label>
+
+        <div className={styles.scroll}>
+          {chats == null ? <ChatListSkeleton /> : null}
+
+          {q && visible.length > 0 ? <h3 className={styles.listLabel}>Your chats</h3> : null}
+          {pinned.map((chat) => (
+            <ChatRow key={chat.id} chat={chat} onOpen={() => openChat(chat)} onHold={(el) => setHeld({ chat, el })} />
+          ))}
+          {rest.map((chat) => (
+            <ChatRow key={chat.id} chat={chat} onOpen={() => openChat(chat)} onHold={(el) => setHeld({ chat, el })} />
+          ))}
+
+          {q ? (
+            <>
+              <h3 className={styles.listLabel}>People</h3>
+              {newPeople.map((person) => (
+                <button key={person.userId} type="button" className={`${styles.chatRow} ${motion.row}`} onClick={() => void message(person)}>
+                  <Avatar person={person} size={40} />
+                  <span className={styles.chatText}>
+                    <span className={styles.chatTitle}>@{person.username}</span>
+                  </span>
+                  <span className={styles.addTag}>
+                    <Plus size={13} strokeWidth={2} aria-hidden="true" /> Message
+                  </span>
+                </button>
+              ))}
+              {newPeople.length === 0 ? (
+                <p className={styles.searchNote} role="status">
+                  {people.error ??
+                    (handle.length < 2
+                      ? 'Type at least 2 letters of their username.'
+                      : people.searching
+                        ? 'Searching…'
+                        : visible.length > 0
+                          ? 'Nobody new with that name.'
+                          : `No player called @${handle}. Check the spelling.`)}
+                </p>
+              ) : null}
+            </>
+          ) : null}
+
+          {!q && chats != null && chats.length === 0 ? (
+            <div className={styles.empty}>
+              <p className={styles.emptyTitle}>No messages yet</p>
+              <p className={styles.emptyCopy}>Find a friend by their @username and say hi.</p>
+              <button
+                type="button"
+                className={styles.primary}
+                onClick={() => {
+                  setAdding(true)
+                  searchBox.current?.focus()
+                }}
+              >
+                Find someone
+              </button>
+            </div>
+          ) : null}
         </div>
       </div>
-      <h2 className={styles.largeTitle}>Messages</h2>
-
-      <label className={styles.searchField}>
-        <Search size={15} aria-hidden="true" />
-        <input
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-          placeholder="Search"
-          aria-label="Search chats"
-          type="search"
+      {held ? (
+        <HoldMenu
+          anchor={held.el}
+          side="left"
+          row
+          label={held.chat.title}
+          page={personMenu(held.chat, {
+            onProfile: openProfile,
+            changed: (patch) => {
+              setChats((chats ?? []).map((c) => (c.id === held.chat.id ? { ...c, ...patch } : c)))
+              void loadChats()
+            },
+            gone: () => {
+              if (held.chat.kind === 'direct') setChats((chats ?? []).filter((c) => c.id !== held.chat.id))
+              else void loadChats()
+            },
+            read:
+              held.chat.unread > 0 && held.chat.lastMessage
+                ? () => {
+                    setChats((chats ?? []).map((c) => (c.id === held.chat.id ? { ...c, unread: 0 } : c)))
+                    void markChatRead(held.chat.id, held.chat.lastMessage!.id).then(() => refreshChatUnread())
+                  }
+                : undefined,
+          })}
+          onClose={() => setHeld(null)}
         />
-      </label>
-
-      <div className={styles.scroll}>
-        {chats == null ? <ChatListSkeleton /> : null}
-
-        {pinned.map((chat) => (
-          <ChatRow key={chat.id} chat={chat} onOpen={() => openChat(chat)} />
-        ))}
-        {pinned.length > 0 && rest.length > 0 ? <div className={styles.divider} /> : null}
-        {rest.map((chat) => (
-          <ChatRow key={chat.id} chat={chat} onOpen={() => openChat(chat)} />
-        ))}
-
-        {chats != null && visible.length === 0 ? (
-          <div className={styles.empty}>
-            <p className={styles.emptyTitle}>{q ? 'No chats match' : 'No messages yet'}</p>
-            <p className={styles.emptyCopy}>
-              {q ? 'Try another name.' : 'Tap the pencil to message someone by their @username.'}
-            </p>
-            {!q ? (
-              <button type="button" className={styles.primary} onClick={() => setView({ name: 'compose' })}>
-                New message
-              </button>
-            ) : null}
-          </div>
-        ) : null}
-      </div>
-    </div>
+      ) : null}
+    </Screen>
   )
 }
 
@@ -312,6 +420,7 @@ const naira = (amount: number) => `₦${amount.toLocaleString('en-NG')}`
 /** One-line summary of a message for the chat list. */
 function previewText(message: ChatMessage) {
   if (message.kind === 'sticker') return `${stickerById(message.body)?.emoji ?? '✨'} Sticker`
+  if (message.kind === 'deleted') return message.mine ? 'You deleted this message' : 'This message was deleted'
   if (message.kind === 'invite') return message.mine ? 'You invited them over 🏠' : 'Invited you over 🏠'
   if (message.kind === 'visit') return message.mine ? 'You visited them 🚪' : 'Visited your place 🚪'
   if (message.kind === 'money') return `💸 ${message.mine ? 'Sent' : 'Received'} ${naira(Number(message.body))}`
@@ -379,7 +488,101 @@ function MessagesSkeleton() {
   )
 }
 
-function ChatRow({ chat, onOpen }: { chat: ChatSummary; onOpen: () => void }) {
+const REPORT_REASONS = ['Scam or begging for money', 'Insults or bullying', 'Sexual messages', 'Spam', 'Something else']
+
+/** What you can do with a person (or your hostel chat): the same menu from the list and from inside the chat. */
+function personMenu(
+  chat: ChatSummary,
+  {
+    onProfile,
+    changed,
+    gone,
+    read,
+  }: {
+    onProfile: (userId: string) => void
+    /** Pinned, blocked…: patch the chat on screen. */
+    changed: (patch: Partial<ChatSummary>) => void
+    /** You deleted the chat. */
+    gone: () => void
+    /** Offer "Mark as read" (the list, when there is something unread). */
+    read?: () => void
+  },
+): HoldPage {
+  const peer = chat.peer
+  const real = peer && !peer.avatar.support ? peer : null
+  const name = real ? `@${real.username}` : chat.title
+  const run = async (call: Promise<{ ok: true } | { ok: false; error: string }>, said: string, then?: () => void) => {
+    const res = await call
+    if (res.ok) then?.()
+    toast(res.ok ? said : res.error)
+  }
+  const block: HoldItem | null = !real
+    ? null
+    : chat.blocked
+      ? { label: 'Unblock', icon: <ShieldOff size={18} />, run: () => void run(setBlock(real.username, false), `${name} unblocked`, () => changed({ blocked: false })) }
+      : {
+          label: 'Block',
+          icon: <Ban size={18} />,
+          danger: true,
+          next: {
+            title: `Block ${name}?`,
+            note: 'You won’t be able to message or call each other. They aren’t told.',
+            items: [
+              { label: 'Block', icon: <Ban size={18} />, danger: true, run: () => void run(setBlock(real.username, true), `${name} blocked`, () => changed({ blocked: true })) },
+              { label: 'Cancel' },
+            ],
+          },
+        }
+  const items: (HoldItem | null)[] = [
+    read ? { label: 'Mark as read', icon: <Mail size={18} />, run: read } : null,
+    chat.kind === 'direct'
+      ? chat.pinned
+        ? { label: 'Unpin', icon: <PinOff size={18} />, run: () => void run(pinChat(chat.id, false), 'Unpinned', () => changed({ pinned: false })) }
+        : { label: 'Pin to top', icon: <Pin size={18} />, run: () => void run(pinChat(chat.id, true), 'Pinned to the top', () => changed({ pinned: true })) }
+      : null,
+    real ? { label: 'View profile', icon: <User size={18} />, run: () => onProfile(real.userId) } : null,
+    block,
+    real
+      ? {
+          label: 'Report',
+          icon: <Flag size={18} />,
+          danger: true,
+          next: {
+            title: `Report ${name}`,
+            note: 'What is wrong? Only our team sees this.',
+            items: REPORT_REASONS.map((reason) => ({ label: reason, run: () => void run(reportPlayer(real.username, `chat: ${reason}`), 'Reported. Our team will look at it.') })),
+          },
+        }
+      : null,
+    {
+      label: chat.kind === 'direct' ? 'Delete chat' : 'Clear messages',
+      icon: <Trash2 size={18} />,
+      danger: true,
+      next: {
+        title: chat.kind === 'direct' ? 'Delete this chat?' : 'Clear this chat?',
+        note: chat.kind === 'direct' ? `It goes from your phone only. ${name} keeps their copy.` : 'The messages go from your phone only.',
+        items: [
+          {
+            label: chat.kind === 'direct' ? 'Delete chat' : 'Clear messages',
+            icon: <Trash2 size={18} />,
+            danger: true,
+            run: () =>
+              void run(clearChat(chat.id), chat.kind === 'direct' ? 'Chat deleted' : 'Messages cleared', () => {
+                forgetChat(chat.id)
+                void refreshChatUnread()
+                gone()
+              }),
+          },
+          { label: 'Cancel' },
+        ],
+      },
+    },
+  ]
+  return { items: items.filter((i): i is HoldItem => i !== null) }
+}
+
+function ChatRow({ chat, onOpen, onHold }: { chat: ChatSummary; onOpen: () => void; onHold: (el: HTMLElement) => void }) {
+  const hold = useHold(onHold)
   const last = chat.lastMessage
   const text = last ? previewText(last) : ''
   const preview = last
@@ -387,15 +590,17 @@ function ChatRow({ chat, onOpen }: { chat: ChatSummary; onOpen: () => void }) {
       ? last.body
       : chat.kind === 'hostel' && !last.mine && last.sender
         ? `${last.sender.displayName}: ${text}`
-        : `${last.mine ? 'You: ' : ''}${text}`
-    : 'Say hi to your neighbours 👋'
+        : `${last.mine && last.kind !== 'deleted' ? 'You: ' : ''}${text}`
+    : chat.peer
+      ? 'Say hi 👋'
+      : 'Say hi to your neighbours 👋'
   const seen = chat.peer ? seenLabel(chat.peerLastSeen) : null
   const unread = chat.unread > 0
   return (
-    <button type="button" className={styles.chatRow} onClick={onOpen}>
+    <button type="button" className={`${styles.chatRow} ${motion.row}`} onClick={onOpen} {...hold}>
       <span className={styles.avatarWrap}>
         {chat.peer ? (
-          <Avatar person={chat.peer} size={46} />
+          <Avatar person={chat.peer} size={40} />
         ) : (
           <span className={styles.groupIcon} aria-hidden="true">
             🏠
@@ -408,13 +613,14 @@ function ChatRow({ chat, onOpen }: { chat: ChatSummary; onOpen: () => void }) {
           <span className={`${styles.chatTitle} ${unread ? styles.chatTitleUnread : ''}`}>
             {chat.title}
             {chat.peer?.avatar.support ? <VerifiedTick /> : null}
-            {chat.pinned ? <span className={styles.pinnedTag}>Pinned</span> : null}
+            {chat.pinned ? <Pin className={styles.pin} size={13} aria-label="Pinned" /> : null}
+            {chat.blocked ? <span className={styles.pinnedTag}>Blocked</span> : null}
           </span>
           {last ? <span className={`${styles.chatTime} ${unread ? styles.chatTimeUnread : ''}`}>{stamp(last.createdAt)}</span> : null}
         </span>
         <span className={styles.chatBottom}>
           <span className={`${styles.chatPreview} ${unread ? styles.chatPreviewUnread : ''}`}>{preview}</span>
-          {unread ? <span className={styles.unreadBadge}>{chat.unread > 99 ? '99+' : chat.unread}</span> : null}
+          {unread ? <span className={`${styles.unreadBadge} ${motion.pop}`}>{chat.unread > 99 ? '99+' : chat.unread}</span> : null}
         </span>
       </span>
     </button>
@@ -422,89 +628,27 @@ function ChatRow({ chat, onOpen }: { chat: ChatSummary; onOpen: () => void }) {
 }
 
 function NavBar({ title, onBack, right, backLabel = 'Back' }: { title: ReactNode; onBack: () => void; right?: ReactNode; backLabel?: string }) {
-  return <AppHeader title={title} onBack={onBack} backLabel={backLabel} right={right} bar accent="#007aff" />
+  return <AppHeader title={title} onBack={onBack} backLabel={backLabel} right={right} bar />
 }
 
-// —— Compose: "To: @username" ——
+// —— Finding players by username ——
 
-function ComposeView({ onCancel, onOpen }: { onCancel: () => void; onOpen: (chat: ChatSummary) => void }) {
-  const [to, setTo] = useState('')
-  const [results, setResults] = useState<PlayerCard[]>([])
-  const [searching, setSearching] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const latest = useRef('')
-
+function usePeopleSearch(q: string) {
+  const [found, setFound] = useState<{ q: string; players: PlayerCard[]; error: string | null }>({ q: '', players: [], error: null })
   useEffect(() => {
-    const q = to.trim().replace(/^@+/, '')
-    latest.current = q
-    setError(null)
-    if (q.length < 2) {
-      setResults([])
-      setSearching(false)
-      return
-    }
-    setSearching(true)
+    if (q.length < 2) return
+    let stale = false
     const timer = window.setTimeout(async () => {
       const res = await searchPlayers(q)
-      if (latest.current !== q) return
-      setSearching(false)
-      if (res.ok) setResults(res.players)
+      if (!stale) setFound({ q, players: res.ok ? res.players : [], error: res.ok ? null : res.error })
     }, 300)
-    return () => window.clearTimeout(timer)
-  }, [to])
-
-  const pick = async (person: PlayerCard) => {
-    const res = await openDirectChat(person.userId)
-    if (res.ok) onOpen(res.chat)
-    else setError(res.error)
-  }
-
-  const typed = to.trim().replace(/^@+/, '')
-
-  return (
-    <div className={styles.screen}>
-      <div className={styles.navBar}>
-        <span className={styles.navSpacer} />
-        <div className={styles.navTitle}>New Message</div>
-        <div className={styles.navRight}>
-          <button type="button" className={styles.textBtn} onClick={onCancel}>
-            Cancel
-          </button>
-        </div>
-      </div>
-      <label className={styles.toField}>
-        <span className={styles.toLabel}>To:</span>
-        <span className={styles.at}>@</span>
-        <input
-          value={to}
-          autoFocus
-          onChange={(e) => setTo(e.target.value.slice(0, 30))}
-          placeholder="username"
-          aria-label="Username to message"
-          autoCapitalize="none"
-          autoCorrect="off"
-          spellCheck={false}
-        />
-      </label>
-      <div className={styles.scroll}>
-        {typed.length < 2 ? <p className={styles.hint}>Type at least 2 letters of their username.</p> : null}
-        {searching && results.length === 0 ? <p className={styles.hint}>Searching…</p> : null}
-        {!searching && typed.length >= 2 && results.length === 0 ? (
-          <p className={styles.hint}>No player called @{typed}. Check the spelling.</p>
-        ) : null}
-        {results.map((person) => (
-          <ListRow
-            key={person.userId}
-            className={styles.personRow}
-            onClick={() => void pick(person)}
-            lead={<Avatar person={person} size={38} />}
-            title={`@${person.username}`}
-          />
-        ))}
-        {error ? <p className={styles.errorText}>{error}</p> : null}
-      </div>
-    </div>
-  )
+    return () => {
+      stale = true
+      window.clearTimeout(timer)
+    }
+  }, [q])
+  const done = found.q === q && q.length >= 2
+  return { players: done ? found.players : [], searching: q.length >= 2 && !done, error: done ? found.error : null }
 }
 
 // —— Notifications (in-game) ——
@@ -522,14 +666,14 @@ function NotificationsView({
 }) {
   const appMeta = useMemo(() => new Map(PHONE_APPS.map((app) => [app.id, app])), [])
   return (
-    <div className={styles.screen}>
+    <Screen className={styles.screen}>
       <NavBar title="Notifications" onBack={onBack} />
       <div className={styles.scroll}>
         {items.length === 0 ? <p className={styles.hint}>You’re all caught up.</p> : null}
         {items.map((item) => {
           const app = appMeta.get(item.appId)
           return (
-            <button key={item.id} type="button" className={styles.notification} onClick={() => onOpenApp(item.appId)}>
+            <button key={item.id} type="button" className={`${styles.notification} ${motion.row}`} onClick={() => onOpenApp(item.appId)}>
               <span className={styles.notifIcon} style={{ background: app?.tint ?? '#8e8e93' }} aria-hidden="true">
                 {app?.emoji ?? '🔔'}
               </span>
@@ -545,7 +689,7 @@ function NotificationsView({
           )
         })}
       </div>
-    </div>
+    </Screen>
   )
 }
 
@@ -556,25 +700,31 @@ function ChatView({
   onBack,
   onNeighbours,
   onProfile,
+  onGone,
   supportMode = false,
 }: {
   chat: ChatSummary
   onBack: () => void
   onNeighbours: () => void
   onProfile: (userId: string) => void
+  /** They deleted this chat from inside it. */
+  onGone: () => void
   supportMode?: boolean
 }) {
   const router = useRouter()
   const game = useGameOptional()
   const state = game?.state ?? null
   const refreshServer = game?.refreshServer ?? (async () => {})
-  const { messages, hasMore, loading, loadingOlder, error, receipts, loadOlder, send, sendVoice, sendPhoto, markPhotoOpened, sendMoney, report, react } = useChat(
+  const { messages, hasMore, loading, loadingOlder, error, receipts, typing, noteTyping, loadOlder, send, sendVoice, sendPhoto, markPhotoOpened, sendMoney, report, remove, react } = useChat(
     chat.id,
     true,
     () => void refreshServer(),
   )
   const [draft, setDraft] = useState('')
   const [stickersOpen, setStickersOpen] = useState(false)
+  // The newest message when the chat opened: anything after it springs in
+  const [openedAt, setOpenedAt] = useState<number | null>(null)
+  if (!loading && openedAt === null) setOpenedAt(Number(messages.at(-1)?.id ?? 0))
   const [attachOpen, setAttachOpen] = useState(false)
   const [photoDraft, setPhotoDraft] = useState<PhotoDraft | null>(null)
   const [photoSending, setPhotoSending] = useState(false)
@@ -584,10 +734,13 @@ function ChatView({
   const [notice, setNotice] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
   const [sendError, setSendError] = useState<string | null>(null)
-  const [menuFor, setMenuFor] = useState<string | null>(null)
+  /** The message being held, and its bubble to lift off the page. */
+  const [held, setHeld] = useState<{ message: ChatMessage; el: HTMLElement } | null>(null)
+  const [personHeld, setPersonHeld] = useState<HTMLElement | null>(null)
+  const [blocked, setBlocked] = useState(Boolean(chat.blocked))
+  const whoRow = useRef<HTMLDivElement>(null)
   const [moreOpen, setMoreOpen] = useState(false)
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null)
-  const [pickerFor, setPickerFor] = useState<string | null>(null)
   const [reactorsFor, setReactorsFor] = useState<string | null>(null)
   const [flashId, setFlashId] = useState<string | null>(null)
   const draftBox = useRef<HTMLTextAreaElement>(null)
@@ -597,6 +750,8 @@ function ChatView({
   const prevHeight = useRef(0)
   const prevFirst = useRef<string | null>(null)
   const direct = chat.kind === 'direct'
+  /** The other player, when they're someone you can call or pay (not a hostel chat, not Support). */
+  const person = direct && chat.peer && !chat.peer.avatar.support ? chat.peer : null
 
   // Stay on the newest message; hold position when older ones load above
   useLayoutEffect(() => {
@@ -610,7 +765,7 @@ function ChatView({
     }
     prevFirst.current = first
     prevHeight.current = el.scrollHeight
-  }, [messages])
+  }, [messages, typing.length])
 
   const onScroll = () => {
     const el = scroller.current
@@ -756,7 +911,6 @@ function ChatView({
 
   const startReply = (message: ChatMessage) => {
     setReplyTo(message)
-    setPickerFor(null)
     window.setTimeout(() => draftBox.current?.focus({ preventScroll: true }), 0)
   }
 
@@ -772,9 +926,58 @@ function ChatView({
   }
 
   const reactTo = (message: ChatMessage, emoji: string) => {
-    setPickerFor(null)
     setReactorsFor(null)
     void react(message.id, emoji, myName)
+  }
+
+  /** Everything you can do with the message you're holding. */
+  const messageMenu = (message: ChatMessage): HoldPage => {
+    const say = async (call: ReturnType<typeof remove>, said: string) => {
+      const res = await call
+      toast(res.ok ? said : res.error)
+    }
+    const forMe: HoldItem = { label: 'Delete for me', icon: <Trash2 size={18} />, danger: true, run: () => void say(remove(message.id, 'me'), 'Deleted for you') }
+    if (message.kind === 'deleted') return { items: [forMe] }
+    // The server checks the same rule (backend chat-rules deleteForAllError)
+    const forAll = message.mine && ['text', 'sticker', 'voice', 'photo'].includes(message.kind) && Date.now() - new Date(message.createdAt).getTime() < 48 * 60 * 60_000
+    const items: HoldItem[] = [{ label: 'Reply', icon: <Reply size={18} />, run: () => startReply(message) }]
+    if (message.kind === 'text') {
+      items.push({
+        label: 'Copy',
+        icon: <Copy size={18} />,
+        run: () => void navigator.clipboard?.writeText(message.body).then(() => toast('Copied'), () => toast('Couldn’t copy that')),
+      })
+    }
+    if (!message.mine) {
+      items.push({
+        label: 'Report',
+        icon: <Flag size={18} />,
+        danger: true,
+        next: {
+          title: 'Report this message?',
+          note: 'Our team will look at it, and it disappears from your chat.',
+          items: [
+            { label: 'Report message', icon: <Flag size={18} />, danger: true, run: () => void report(message.id).then((ok) => toast(ok ? 'Reported. Our team will look at it.' : 'Couldn’t report that. Try again.')) },
+            { label: 'Cancel' },
+          ],
+        },
+      })
+    }
+    items.push({
+      label: 'Delete',
+      icon: <Trash2 size={18} />,
+      danger: true,
+      next: {
+        title: 'Delete this message?',
+        note: forAll ? 'For everyone: they’ll see that a message was deleted.' : 'It goes from your phone only.',
+        items: [
+          ...(forAll ? [{ label: 'Delete for everyone', icon: <Trash2 size={18} />, danger: true, run: () => void say(remove(message.id, 'everyone'), 'Deleted for everyone') }] : []),
+          forMe,
+          { label: 'Cancel' },
+        ],
+      },
+    })
+    return { items }
   }
 
   // Leaves a "You visited @x" pill in the chat, then goes over
@@ -806,50 +1009,56 @@ function ChatView({
   }
 
   return (
-    <div className={`${styles.screen} ${photoStyles.host}`}>
-      {/* One slim row: back, avatar, name + online/last seen, and ⋯ for Invite / Visit / Send money */}
-      <div className={styles.chatHead}>
-        <BackButton onBack={onBack} label="Back to chats" accent="#007aff" />
-        {direct && chat.peer ? (
-          <button type="button" className={styles.chatHeadWho} onClick={() => (chat.peer!.avatar.support ? undefined : onProfile(chat.peer!.userId))}>
-            <span className={styles.avatarWrap}>
-              <Avatar person={chat.peer} size={34} />
-              {seen?.online ? <span className={styles.onlineDot} aria-hidden="true" /> : null}
-            </span>
-            <span className={styles.chatHeadText}>
-              <span className={styles.chatHeadName}>
-                @{chat.peer.username}
-                {chat.peer.avatar.support ? <VerifiedTick /> : null}
+    <Screen className={`${styles.screen} ${photoStyles.host}`}>
+      {/* The strip: who you're talking to, and what you can do with them. The chat fills everything below. */}
+      <div className={styles.strip}>
+        <BackButton onBack={onBack} label="Back to chats" />
+        <div className={styles.who} ref={whoRow}>
+          {direct && chat.peer ? (
+            <button type="button" className={styles.chatHeadWho} onClick={() => (chat.peer!.avatar.support ? undefined : onProfile(chat.peer!.userId))}>
+              <span className={styles.avatarWrap}>
+                <Avatar person={chat.peer} size={32} />
+                {seen?.online ? <span className={`${styles.onlineDot} ${motion.live}`} aria-hidden="true" /> : null}
               </span>
-              {seen ? <span className={`${styles.chatHeadSeen} ${seen.online ? styles.chatHeadOnline : ''}`}>{seen.text}</span> : null}
+              <span className={styles.chatHeadText}>
+                <span className={styles.chatHeadName}>
+                  @{chat.peer.username}
+                  {chat.peer.avatar.support ? <VerifiedTick /> : null}
+                </span>
+                {seen ? <span className={`${styles.chatHeadSeen} ${seen.online ? styles.chatHeadOnline : ''}`}>{seen.text}</span> : null}
+              </span>
+            </button>
+          ) : (
+            <span className={styles.chatHeadWho}>
+              <span className={styles.groupIcon} aria-hidden="true" style={{ width: 32, height: 32, fontSize: 15 }}>
+                🏠
+              </span>
+              <span className={styles.chatHeadText}>
+                <span className={styles.chatHeadName}>{chat.title}</span>
+                <span className={styles.chatHeadSeen}>Hostel chat</span>
+              </span>
             </span>
-          </button>
-        ) : (
-          <span className={styles.chatHeadWho}>
-            <span className={styles.groupIcon} aria-hidden="true" style={{ width: 34, height: 34, fontSize: 17 }}>
-              🏠
-            </span>
-            <span className={styles.chatHeadText}>
-              <span className={styles.chatHeadName}>{chat.title}</span>
-              <span className={styles.chatHeadSeen}>Hostel chat</span>
-            </span>
-          </span>
-        )}
-        {direct && chat.peer && !chat.peer.avatar.support ? (
-          // Send money sits up here, so the message bar has room and the mic isn't jammed at the edge
-          <button type="button" className={styles.headMoney} aria-label="Send money" onClick={() => setMoneyOpen(true)}>
-            ₦
+          )}
+        </div>
+        {person && !supportMode ? (
+          <button type="button" data-move="shake" className={styles.tool} aria-label={`Call @${person.username}`} onClick={() => void callThem()}>
+            <Phone size={15} strokeWidth={1.75} aria-hidden="true" />
           </button>
         ) : null}
-        {direct && chat.peer && !chat.peer.avatar.support ? (
+        {person ? (
+          <button type="button" className={`${styles.tool} ${styles.toolNaira}`} aria-label="Send money" data-move="flip" onClick={() => setMoneyOpen(true)}>
+            <span data-icon className={styles.nairaMark}>₦</span>
+          </button>
+        ) : null}
+        {person ? (
           <div className={styles.moreWrap}>
-            <button type="button" className={styles.iconBtn} aria-label="More" aria-expanded={moreOpen} onClick={() => setMoreOpen((o) => !o)}>
-              <MoreHorizontal size={18} aria-hidden="true" />
+            <button type="button" data-move="hop" className={styles.tool} aria-label="More" aria-expanded={moreOpen} onClick={() => setMoreOpen((o) => !o)}>
+              <MoreHorizontal size={17} strokeWidth={1.75} aria-hidden="true" />
             </button>
             {moreOpen ? (
               <>
                 <button type="button" className={styles.moreScrim} aria-label="Close menu" onClick={() => setMoreOpen(false)} />
-                <div className={styles.moreMenu} role="menu">
+                <div className={`${styles.moreMenu} ${motion.menu}`} role="menu">
                   {supportMode ? null : (
                     <>
                       <button type="button" role="menuitem" onClick={() => void invite()}>
@@ -865,24 +1074,11 @@ function ChatView({
                       >
                         <DoorOpen size={16} aria-hidden="true" /> Visit their place
                       </button>
-                      <button type="button" role="menuitem" onClick={() => void callThem()}>
-                        <Phone size={16} aria-hidden="true" /> Voice call
-                      </button>
                       <button type="button" role="menuitem" onClick={() => void askBae()}>
                         <Heart size={16} aria-hidden="true" /> Ask to be my bae
                       </button>
                     </>
                   )}
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setMoreOpen(false)
-                      setMoneyOpen(true)
-                    }}
-                  >
-                    <span className={styles.nairaIcon} aria-hidden="true">₦</span> Send money
-                  </button>
                   {chat.peer!.avatar.support ? null : (
                     <button
                       type="button"
@@ -895,232 +1091,296 @@ function ChatView({
                       <User size={16} aria-hidden="true" /> View profile
                     </button>
                   )}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMoreOpen(false)
+                      setPersonHeld(whoRow.current)
+                    }}
+                  >
+                    <Ban size={16} aria-hidden="true" /> Block or delete
+                  </button>
                 </div>
               </>
             ) : null}
           </div>
-        ) : (
-          <button type="button" className={styles.iconBtn} onClick={onNeighbours} aria-label="Neighbours">
-            <Users size={17} aria-hidden="true" />
+        ) : direct ? null : (
+          <button type="button" className={styles.tool} aria-label="People in this chat" onClick={onNeighbours}>
+            <Users size={16} strokeWidth={1.75} aria-hidden="true" />
           </button>
         )}
       </div>
-      {notice ? (
-        <p className={styles.notice} role="status" onAnimationEnd={() => setNotice(null)}>
-          {notice}
-        </p>
-      ) : null}
 
-      <div className={styles.messages} ref={scroller} onScroll={onScroll} aria-live="polite">
-        {hasMore ? (
-          <button type="button" className={styles.older} onClick={() => void loadOlder()} disabled={loadingOlder}>
-            {loadingOlder ? 'Loading…' : 'Load earlier messages'}
-          </button>
-        ) : null}
-        {loading ? <MessagesSkeleton /> : null}
-        {error ? <p className={styles.errorText}>{error}</p> : null}
-        {/* Like WhatsApp's note at the top of a chat: who can see it (true to how the server checks) */}
-        {!loading && !hasMore ? (
-          <p className={styles.privacyNote}>
-            <Lock size={12} aria-hidden="true" />
-            {direct && chat.peer
-              ? `This chat is private. Only you and @${chat.peer.username} can see these messages.`
-              : `Everyone in ${chat.title || 'this hostel'} can see this group chat.`}
+      <div className={styles.pane}>
+        {notice ? (
+          <p className={styles.notice} role="status" onAnimationEnd={() => setNotice(null)}>
+            {notice}
           </p>
         ) : null}
-        {!loading && messages.length === 0 && direct && chat.peer ? (
-          <p className={styles.hint}>Say hi to {chat.peer.displayName} 👋</p>
-        ) : null}
-        {messages.map((message, i) => {
-          const prev = messages[i - 1]
-          const grouped = Boolean(prev && prev.kind === 'text' && prev.sender?.userId === message.sender?.userId)
-          return (
-            <MessageRow
-              key={message.id}
-              message={message}
-              grouped={grouped}
-              showSender={!direct}
-              menuOpen={menuFor === message.id}
-              onToggleMenu={() => setMenuFor((current) => (current === message.id ? null : message.id))}
-              onReport={async () => {
-                setMenuFor(null)
-                await report(message.id)
-              }}
-              onProfile={onProfile}
-              onVisit={visit}
-              tick={message.mine ? tickFor(message.id, receipts) : null}
-              flash={flashId === message.id}
-              pickerOpen={pickerFor === message.id}
-              myName={myName}
-              onReply={() => startReply(message)}
-              onOpenPicker={() => {
-                setMenuFor(null)
-                setPickerFor(message.id)
-              }}
-              onClosePicker={() => setPickerFor(null)}
-              onReact={(emoji) => reactTo(message, emoji)}
-              onShowReactors={() => setReactorsFor(message.id)}
-              onJump={jumpTo}
-              onOpenPhoto={() => setViewing(message.id)}
-            />
-          )
-        })}
-      </div>
 
-      {attachOpen ? (
-        <AttachSheet
-          canPhoto={direct && !chat.peer?.avatar.support}
-          onClose={() => setAttachOpen(false)}
-          onFile={(file) => void pickPhoto(file)}
-          onStickers={() => setStickersOpen(true)}
-        />
-      ) : null}
-      {photoDraft ? (
-        <PhotoPreview draft={photoDraft} sending={photoSending} error={photoError} onCancel={closePreview} onSend={() => void sendPickedPhoto()} />
-      ) : null}
-      {viewing ? <PhotoViewer messageId={viewing} onClose={() => setViewing(null)} onOpened={() => markPhotoOpened(viewing)} /> : null}
-      {stickersOpen ? (
-        <div className={styles.stickerTray} role="group" aria-label="Stickers">
-          {STICKERS.map((sticker) => (
+        <div className={styles.messages} ref={scroller} onScroll={onScroll} aria-live="polite">
+          {hasMore ? (
+            <button type="button" className={styles.older} onClick={() => void loadOlder()} disabled={loadingOlder}>
+              {loadingOlder ? 'Loading…' : 'Load earlier messages'}
+            </button>
+          ) : null}
+          {loading ? <MessagesSkeleton /> : null}
+          {error ? <p className={styles.errorText}>{error}</p> : null}
+          {/* Like WhatsApp's note at the top of a chat: who can see it (true to how the server checks) */}
+          {!loading && !hasMore ? (
+            <p className={styles.privacyNote}>
+              <Lock size={12} aria-hidden="true" />
+              {direct && chat.peer
+                ? `This chat is private. Only you and @${chat.peer.username} can see these messages.`
+                : `Everyone in ${chat.title || 'this hostel'} can see this group chat.`}
+            </p>
+          ) : null}
+          {!loading && messages.length === 0 && direct && chat.peer ? (
+            <p className={styles.hint}>Say hi to {chat.peer.displayName} 👋</p>
+          ) : null}
+          {messages.map((message, i) => {
+            const prev = messages[i - 1]
+            const grouped = Boolean(prev && prev.kind === 'text' && prev.sender?.userId === message.sender?.userId)
+            return (
+              <MessageRow
+                key={message.id}
+                message={message}
+                grouped={grouped}
+                showSender={!direct}
+                onProfile={onProfile}
+                onVisit={visit}
+                tick={message.mine ? tickFor(message.id, receipts) : null}
+                flash={flashId === message.id}
+                fresh={openedAt !== null && Number(message.id) > openedAt}
+                myName={myName}
+                onReply={() => startReply(message)}
+                onHold={(el) => setHeld({ message, el })}
+                onShowReactors={() => setReactorsFor(message.id)}
+                onJump={jumpTo}
+                onOpenPhoto={() => setViewing(message.id)}
+              />
+            )
+          })}
+          {typing.length ? <TypingRow people={typing} named={!direct} /> : null}
+        </div>
+
+        {attachOpen ? (
+          <AttachSheet
+            canPhoto={direct && !chat.peer?.avatar.support}
+            onClose={() => setAttachOpen(false)}
+            onFile={(file) => void pickPhoto(file)}
+            onStickers={() => setStickersOpen(true)}
+          />
+        ) : null}
+        {photoDraft ? (
+          <PhotoPreview draft={photoDraft} sending={photoSending} error={photoError} onCancel={closePreview} onSend={() => void sendPickedPhoto()} />
+        ) : null}
+        {viewing ? <PhotoViewer messageId={viewing} onClose={() => setViewing(null)} onOpened={() => markPhotoOpened(viewing)} /> : null}
+        {stickersOpen ? (
+          <div className={styles.stickerTray} role="group" aria-label="Stickers">
+            {STICKERS.map((sticker) => (
+              <button
+                key={sticker.id}
+                type="button"
+                className={`${styles.stickerPick} ${motion.pop}`}
+                aria-label={sticker.label}
+                onClick={() => {
+                  setStickersOpen(false)
+                  void sendExtra(sticker.id, 'sticker')
+                }}
+              >
+                <StickerArt id={sticker.id} size={34} />
+              </button>
+            ))}
+          </div>
+        ) : null}
+
+        {reactorsFor ? (
+          <ReactorsSheet
+            message={messages.find((m) => m.id === reactorsFor) ?? null}
+            myName={myName}
+            onClose={() => setReactorsFor(null)}
+            onRemove={(message, emoji) => reactTo(message, emoji)}
+          />
+        ) : null}
+
+        {moneyOpen && chat.peer ? (
+          <MoneySheet
+            peerName={chat.peer.displayName}
+            balance={state?.cash ?? null}
+            onClose={() => setMoneyOpen(false)}
+            onSend={async (amount) => {
+              stickToBottom.current = true
+              const res = await sendMoney(amount)
+              if (res.ok) {
+                setMoneyOpen(false)
+                void refreshServer()
+              }
+              return res
+            }}
+          />
+        ) : null}
+
+        {blocked && person ? (
+          <div className={styles.blockedBar}>
+            <span>You blocked @{person.username}</span>
             <button
-              key={sticker.id}
               type="button"
-              className={styles.stickerPick}
-              aria-label={sticker.label}
-              onClick={() => {
-                setStickersOpen(false)
-                void sendExtra(sticker.id, 'sticker')
+              onClick={async () => {
+                const res = await setBlock(person.username, false)
+                if (res.ok) setBlocked(false)
+                toast(res.ok ? `@${person.username} unblocked` : res.error)
               }}
             >
-              <StickerArt id={sticker.id} size={34} />
-            </button>
-          ))}
-        </div>
-      ) : null}
-
-      {reactorsFor ? (
-        <ReactorsSheet
-          message={messages.find((m) => m.id === reactorsFor) ?? null}
-          myName={myName}
-          onClose={() => setReactorsFor(null)}
-          onRemove={(message, emoji) => reactTo(message, emoji)}
-        />
-      ) : null}
-
-      {moneyOpen && chat.peer ? (
-        <MoneySheet
-          peerName={chat.peer.displayName}
-          balance={state?.cash ?? null}
-          onClose={() => setMoneyOpen(false)}
-          onSend={async (amount) => {
-            stickToBottom.current = true
-            const res = await sendMoney(amount)
-            if (res.ok) {
-              setMoneyOpen(false)
-              void refreshServer()
-            }
-            return res
-          }}
-        />
-      ) : null}
-
-      <form
-        className={styles.composer}
-        onSubmit={(e) => {
-          e.preventDefault()
-          void submit()
-        }}
-      >
-        {sendError ? (
-          <p className={styles.sendError} role="alert">
-            {sendError}
-          </p>
-        ) : null}
-        {replyTo ? (
-          <div className={styles.replyStrip}>
-            <span className={styles.replyText}>
-              <strong>Replying to {replyTo.mine ? 'yourself' : replyTo.sender?.username ? `@${replyTo.sender.username}` : (replyTo.sender?.displayName ?? 'them')}</strong>
-              <span>{previewText(replyTo).split('\n')[0]}</span>
-            </span>
-            <button type="button" className={styles.replyClose} onClick={() => setReplyTo(null)} aria-label="Cancel reply">
-              <X size={16} aria-hidden="true" />
+              Unblock
             </button>
           </div>
         ) : null}
-        {voiceHint ? <p className={styles.voiceHint}>{voiceHint}</p> : null}
-        <div className={styles.composerRow}>
-          {recorder.recording ? (
-            <div className={`${styles.recStrip} ${slideCancel ? styles.recCancel : ''}`} aria-live="polite">
-              {locked ? (
-                <button type="button" className={styles.recTrash} onClick={deleteVoice} aria-label="Delete voice note">
-                  <Trash2 size={20} aria-hidden="true" />
-                </button>
-              ) : null}
-              <span className={styles.recDot} style={{ transform: `scale(${1 + recorder.level * 0.6})` }} aria-hidden="true" />
-              <span className={styles.recTime}>
-                {clock(recorder.elapsed)}
-                <span className={styles.recMax}> / {clock(VOICE_MAX_MS)}</span>
+        <form
+          hidden={blocked}
+          className={styles.composer}
+          onSubmit={(e) => {
+            e.preventDefault()
+            void submit()
+          }}
+        >
+          {sendError ? (
+            <p className={styles.sendError} role="alert">
+              {sendError}
+            </p>
+          ) : null}
+          {replyTo ? (
+            <div className={`${styles.replyStrip} ${motion.row}`}>
+              <span className={styles.replyText}>
+                <strong>Replying to {replyTo.mine ? 'yourself' : replyTo.sender?.username ? `@${replyTo.sender.username}` : (replyTo.sender?.displayName ?? 'them')}</strong>
+                <span>{previewText(replyTo).split('\n')[0]}</span>
               </span>
-              <span className={styles.recSlide}>
-                {locked ? 'Recording…' : slideCancel ? 'Release to cancel' : '‹ Slide to cancel'}
-              </span>
+              <button type="button" className={styles.replyClose} onClick={() => setReplyTo(null)} aria-label="Cancel reply">
+                <X size={16} aria-hidden="true" />
+              </button>
             </div>
           ) : null}
-          <span hidden={recorder.recording} className={photoStyles.plusWrap}>
-            <AttachButton open={attachOpen} onClick={() => setAttachOpen((o) => !o)} />
-          </span>
-          <textarea
-            ref={draftBox}
-            hidden={recorder.recording}
-            className={styles.input}
-            value={draft}
-            maxLength={CHAT_MESSAGE_MAX}
-            rows={1}
-            placeholder={direct ? 'Message' : 'Message your neighbours'}
-            aria-label="Message"
-            onChange={(e) => setDraft(e.target.value)}
-            onFocus={() => setStickersOpen(false)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault()
-                void submit()
-              }
-            }}
-          />
-          {recorder.recording && locked ? (
-            <button type="button" className={styles.send} onClick={() => void finishVoice()} aria-label="Send voice note">
-              <Send size={19} aria-hidden="true" />
-            </button>
-          ) : showMic ? (
-            <span className={styles.micWrap}>
-              {recorder.recording && !slideCancel ? (
-                <span className={styles.lockPill} style={{ transform: `translateY(${-lift * 24}px)` }} aria-hidden="true">
-                  <Lock size={16} />
-                  <ChevronUp size={14} />
+          {voiceHint ? <p className={styles.voiceHint}>{voiceHint}</p> : null}
+          <div className={styles.composerRow}>
+            {recorder.recording ? (
+              <div className={`${styles.recStrip} ${slideCancel ? styles.recCancel : ''}`} aria-live="polite">
+                {locked ? (
+                  <button type="button" className={styles.recTrash} onClick={deleteVoice} aria-label="Delete voice note">
+                    <Trash2 size={20} aria-hidden="true" />
+                  </button>
+                ) : null}
+                <span className={styles.recDot} style={{ transform: `scale(${1 + recorder.level * 0.6})` }} aria-hidden="true" />
+                <span className={styles.recTime}>
+                  {clock(recorder.elapsed)}
+                  <span className={styles.recMax}> / {clock(VOICE_MAX_MS)}</span>
                 </span>
-              ) : null}
-            <button
-              type="button"
-              className={`${styles.send} ${styles.mic} ${recorder.recording ? styles.micOn : ''}`}
-              disabled={sending}
-              aria-label="Hold to record a voice note"
-              onPointerDown={(e) => void micDown(e)}
-              onPointerMove={micMove}
-              onPointerUp={micUp}
-              onPointerCancel={micUp}
-              onContextMenu={(e) => e.preventDefault()}
-            >
-              <Mic size={20} aria-hidden="true" />
-            </button>
-            </span>
-          ) : (
-            <button type="submit" className={styles.send} disabled={!draft.trim() || sending} aria-label="Send">
-              <Send size={19} aria-hidden="true" />
-            </button>
-          )}
-        </div>
-        {remaining <= 100 ? <span className={styles.counter}>{remaining}</span> : null}
-      </form>
+                <span className={styles.recSlide}>
+                  {locked ? 'Recording…' : slideCancel ? 'Release to cancel' : '‹ Slide to cancel'}
+                </span>
+              </div>
+            ) : null}
+            <div className={styles.field} hidden={recorder.recording}>
+              <textarea
+                ref={draftBox}
+                className={styles.input}
+                value={draft}
+                maxLength={CHAT_MESSAGE_MAX}
+                rows={1}
+                placeholder={direct ? 'Message…' : 'Message your neighbours…'}
+                aria-label="Message"
+                onChange={(e) => {
+                  setDraft(e.target.value)
+                  noteTyping(Boolean(e.target.value.trim()))
+                }}
+                onFocus={() => setStickersOpen(false)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault()
+                    void submit()
+                  }
+                }}
+              />
+            <AttachButton open={attachOpen} onClick={() => setAttachOpen((o) => !o)} />
+            </div>
+            {recorder.recording && locked ? (
+              <button type="button" className={`${styles.send} ${motion.swap}`} onClick={() => void finishVoice()} aria-label="Send voice note">
+                <Send size={19} aria-hidden="true" />
+              </button>
+            ) : showMic ? (
+              <span className={styles.micWrap}>
+                {recorder.recording && !slideCancel ? (
+                  <span className={styles.lockPill} style={{ transform: `translateY(${-lift * 24}px)` }} aria-hidden="true">
+                    <Lock size={16} />
+                    <ChevronUp size={14} />
+                  </span>
+                ) : null}
+              <button
+                type="button"
+                className={`${styles.send} ${motion.swap} ${styles.mic} ${recorder.recording ? styles.micOn : ''}`}
+                disabled={sending}
+                aria-label="Hold to record a voice note"
+                onPointerDown={(e) => void micDown(e)}
+                onPointerMove={micMove}
+                onPointerUp={micUp}
+                onPointerCancel={micUp}
+                onContextMenu={(e) => e.preventDefault()}
+              >
+                <Mic size={20} aria-hidden="true" />
+              </button>
+              </span>
+            ) : (
+              <button type="submit" className={`${styles.send} ${motion.swap}`} disabled={!draft.trim() || sending} aria-label="Send">
+                <Send size={19} aria-hidden="true" />
+              </button>
+            )}
+          </div>
+          {remaining <= 100 ? <span className={styles.counter}>{remaining}</span> : null}
+        </form>
+      </div>
+
+      {held ? (
+        <HoldMenu
+          anchor={held.el}
+          side={held.message.mine ? 'right' : 'left'}
+          label="Message"
+          page={messageMenu(held.message)}
+          emojis={held.message.kind === 'deleted' ? undefined : REACTION_EMOJIS}
+          picked={(held.message.reactions ?? []).find((r) => r.username === myName)?.emoji}
+          onEmoji={(emoji) => {
+            setHeld(null)
+            reactTo(held.message, emoji)
+          }}
+          onClose={() => setHeld(null)}
+        />
+      ) : null}
+      {personHeld ? (
+        <HoldMenu
+          anchor={personHeld}
+          side="left"
+          row
+          label={chat.title}
+          page={personMenu({ ...chat, blocked }, { onProfile, changed: (patch) => patch.blocked !== undefined && setBlocked(patch.blocked), gone: onGone })}
+          onClose={() => setPersonHeld(null)}
+        />
+      ) : null}
+    </Screen>
+  )
+}
+
+/** Three dots beside their face, where their message is about to land. Group chats say who. */
+function TypingRow({ people, named }: { people: PlayerCard[]; named: boolean }) {
+  const who = people.length > 2 ? `${people.length} people` : people.map((p) => `@${p.username}`).join(' and ')
+  return (
+    <div className={styles.row} role="status" aria-label={`${who} ${people.length > 1 ? 'are' : 'is'} typing`}>
+      <div className={styles.bubbleWrap}>
+        {named ? <span className={styles.senderName}>{who}</span> : null}
+        <span className={`${styles.typingBubble} ${motion.fresh}`} aria-hidden="true">
+          <i />
+          <i />
+          <i />
+        </span>
+      </div>
     </div>
   )
 }
@@ -1129,41 +1389,33 @@ function MessageRow({
   message,
   grouped,
   showSender,
-  menuOpen,
-  onToggleMenu,
-  onReport,
   onProfile,
   onVisit,
   tick,
   flash,
-  pickerOpen,
+  fresh,
   myName,
   onReply,
-  onOpenPicker,
-  onClosePicker,
-  onReact,
+  onHold,
   onShowReactors,
   onJump,
   onOpenPhoto,
 }: {
   message: ChatMessage
   grouped: boolean
-  /** Group chats show who said what; one-to-one chats don't need it. */
+  /** Group chats name who said what; one-to-one chats don't need to. */
   showSender: boolean
-  menuOpen: boolean
-  onToggleMenu: () => void
-  onReport: () => void
   onProfile: (userId: string) => void
   onVisit: (username: string | undefined) => void
   /** Ticks on your own messages (null on theirs). */
   tick: Tick | null
   flash: boolean
-  pickerOpen: boolean
+  /** Landed while you were here: it springs in. */
+  fresh: boolean
   myName: string
   onReply: () => void
-  onOpenPicker: () => void
-  onClosePicker: () => void
-  onReact: (emoji: string) => void
+  /** Held (or right-clicked, or tapped): open its menu, lifting this element. */
+  onHold: (el: HTMLElement) => void
   onShowReactors: () => void
   onJump: (id: string) => void
   onOpenPhoto: () => void
@@ -1179,13 +1431,17 @@ function MessageRow({
   if (message.kind === 'bae') return <FamilyRequestCard id={message.body} />
   const sender = message.sender
   const content =
-    message.kind === 'photo' ? (
+    message.kind === 'deleted' ? (
+      <p className={`${styles.body} ${styles.gone}`}>
+        <Ban size={14} aria-hidden="true" /> {message.mine ? 'You deleted this message' : 'This message was deleted'}
+      </p>
+    ) : message.kind === 'photo' ? (
       <PhotoBubble message={message} tick={tick} onOpen={onOpenPhoto} />
     ) : (
       <MessageContent message={message} onVisit={onVisit} />
     )
   // Stickers and cards sit on their own; text and voice notes get the chat bubble
-  const special = message.kind !== 'text' && message.kind !== 'voice'
+  const special = !['text', 'voice', 'deleted'].includes(message.kind)
   const reactions = message.reactions ?? []
   const quote = message.replyTo ? (
     <button
@@ -1201,65 +1457,33 @@ function MessageRow({
     </button>
   ) : null
   const chip = reactions.length ? (
-    <ReactionChip reactions={reactions} mine={message.mine} onOpen={onShowReactors} />
+    <ReactionChip reactions={reactions} mine={message.mine} myName={myName} onOpen={onShowReactors} />
   ) : null
-  const hoverReply = (
+  const hoverReply = message.kind === 'deleted' ? null : (
     <button type="button" className={styles.hoverReply} onClick={onReply} aria-label="Reply">
       <Reply size={15} aria-hidden="true" />
     </button>
   )
-  const rowClass = `${styles.row} ${grouped ? styles.rowGrouped : ''} ${reactions.length ? styles.rowReacted : ''} ${flash ? styles.flash : ''}`
-  const picker = pickerOpen ? (
-    <>
-      <button type="button" className={styles.moreScrim} aria-label="Close reactions" onClick={onClosePicker} />
-      <div className={`${styles.pickerRow} ${message.mine ? styles.pickerMine : ''}`} role="group" aria-label="React">
-        {REACTION_EMOJIS.map((emoji) => (
-          <button
-            key={emoji}
-            type="button"
-            className={`${styles.pickEmoji} ${reactions.some((r) => r.username === myName && r.emoji === emoji) ? styles.pickEmojiOn : ''}`}
-            onClick={() => onReact(emoji)}
-            aria-label={`React ${emoji}`}
-          >
-            {emoji}
-          </button>
-        ))}
-        {message.kind === 'text' && message.body ? (
-          <button
-            type="button"
-            className={styles.pickCopy}
-            aria-label="Copy message"
-            onClick={() => {
-              void navigator.clipboard?.writeText(message.body).catch(() => {})
-              onClosePicker()
-              showCopied()
-            }}
-          >
-            <Copy size={16} aria-hidden="true" />
-            Copy
-          </button>
-        ) : null}
-      </div>
-    </>
-  ) : null
-
+  const rowClass = `${styles.row} ${grouped ? styles.rowGrouped : ''} ${reactions.length ? styles.rowReacted : ''} ${flash ? styles.flash : ''} ${fresh ? `${motion.fresh} ${message.mine ? motion.freshMine : ''}` : ''}`
   if (message.mine) {
     return (
       <>
         <div className={`${rowClass} ${styles.rowMine}`} data-mid={message.id}>
           {hoverReply}
           <div className={styles.mineWrap}>
-            <Gesture onReply={onReply} onPicker={onOpenPicker}>
+            <Gesture canReply={message.kind !== 'deleted'} tap={message.kind === 'text'} onReply={onReply} onHold={onHold}>
               {special ? (
                 <div title={clockTime(message.createdAt)}>{content}</div>
               ) : (
-                <div className={`${styles.bubble} ${styles.bubbleMine}`} title={clockTime(message.createdAt)}>
+                <div className={`${styles.bubble} ${styles.bubbleMine} ${message.kind === 'deleted' ? styles.bubbleGone : ''}`} title={clockTime(message.createdAt)}>
                   {quote}
                   {content}
-                  <span className={`${styles.bubbleTime} ${styles.bubbleTimeMine}`}>
-                    <span>{clockTime(message.createdAt)}</span>
-                    {tick ? <Ticks tick={tick} onDark /> : null}
-                  </span>
+                  {message.kind === 'deleted' ? null : (
+                    <span className={`${styles.bubbleTime} ${styles.bubbleTimeMine}`}>
+                      <span>{clockTime(message.createdAt)}</span>
+                      {tick ? <Ticks tick={tick} onDark /> : null}
+                    </span>
+                  )}
                 </div>
               )}
             </Gesture>
@@ -1271,22 +1495,12 @@ function MessageRow({
             {chip}
           </div>
         </div>
-        {picker}
       </>
     )
   }
   return (
     <>
       <div className={rowClass} data-mid={message.id}>
-        {showSender ? (
-          grouped ? (
-            <span className={styles.avatarSpacer} />
-          ) : (
-            <button type="button" className={styles.avatarBtn} onClick={() => (sender.avatar.support ? undefined : onProfile(sender.userId))} aria-label={`${sender.displayName}'s profile`}>
-              <Avatar person={sender} size={28} />
-            </button>
-          )
-        ) : null}
         <div className={styles.bubbleWrap}>
           {showSender && !grouped ? (
             <button type="button" className={styles.senderName} onClick={() => (sender.avatar.support ? undefined : onProfile(sender.userId))}>
@@ -1294,15 +1508,10 @@ function MessageRow({
               {sender.avatar.support ? <VerifiedTick size={12} /> : null}
             </button>
           ) : null}
-          <Gesture onReply={onReply} onPicker={onOpenPicker}>
+          <Gesture canReply={message.kind !== 'deleted'} tap={message.kind === 'text'} onReply={onReply} onHold={onHold}>
             <div
-              className={special ? undefined : styles.bubble}
+              className={special ? undefined : `${styles.bubble} ${message.kind === 'deleted' ? styles.bubbleGone : ''}`}
               title={clockTime(message.createdAt)}
-              onClick={onToggleMenu}
-              onContextMenu={(e) => {
-                e.preventDefault()
-                onToggleMenu()
-              }}
             >
               {quote}
               {content}
@@ -1310,18 +1519,9 @@ function MessageRow({
             </div>
           </Gesture>
           {chip}
-          {menuOpen ? (
-            <div className={styles.menu}>
-              <span className={styles.menuTime}>{stamp(message.createdAt)} · {clockTime(message.createdAt)}</span>
-              <button type="button" className={styles.report} onClick={onReport}>
-                Report message
-              </button>
-            </div>
-          ) : null}
         </div>
         {hoverReply}
       </div>
-      {picker}
     </>
   )
 }
@@ -1330,26 +1530,37 @@ function MessageRow({
  * Touch gestures on a bubble: swipe right ~60px to reply (springs back), long-press ~450ms to react.
  * On desktop: hover reply button and double-click to react (no drag, so text can still be selected).
  */
-/** A short "Copied" bubble so players see the copy worked (paste it in any chat box). */
-function showCopied() {
-  if (typeof document === 'undefined') return
+/** A short note inside the phone screen ("Copied", "Chat deleted"); it outlives the menu or chat that caused it. */
+function toast(text: string) {
   document.querySelectorAll(`.${styles.copiedToast}`).forEach((n) => n.remove())
   const el = document.createElement('div')
   el.className = styles.copiedToast
   el.setAttribute('role', 'status')
-  el.textContent = 'Copied — hold the message box to paste'
-  // Inside the phone screen (the phone sits above the page, so a note on <body> would hide under it)
-  const host = document.querySelector(`.${styles.messages}`)?.parentElement as HTMLElement | null | undefined
-  if (host) {
-    if (getComputedStyle(host).position === 'static') host.style.position = 'relative'
-    el.classList.add(styles.copiedToastIn)
-  }
+  el.textContent = text
+  const host = document.querySelector(`.${styles.screen}`)?.parentElement
   ;(host ?? document.body).appendChild(el)
-  window.setTimeout(() => el.remove(), 1800)
+  window.setTimeout(() => el.remove(), 2200)
 }
 
-function Gesture({ onReply, onPicker, children }: { onReply: () => void; onPicker: () => void; children: ReactNode }) {
+function Gesture({
+  canReply,
+  tap,
+  onReply,
+  onHold,
+  children,
+}: {
+  canReply: boolean
+  /** A plain tap opens the menu too (text; voice notes, photos and cards have taps of their own). */
+  tap: boolean
+  onReply: () => void
+  onHold: (el: HTMLElement) => void
+  children: ReactNode
+}) {
   const ref = useRef<HTMLDivElement>(null)
+  const open = () => {
+    const el = ref.current?.lastElementChild as HTMLElement | null
+    if (el) onHold(el)
+  }
   const st = useRef({ x: 0, y: 0, dx: 0, down: false, swiping: false, suppress: false, timer: 0, armed: false })
   const SWIPE_AT = 60
 
@@ -1374,9 +1585,11 @@ function Gesture({ onReply, onPicker, children }: { onReply: () => void; onPicke
     <div
       ref={ref}
       className={styles.gesture}
-      onDoubleClick={(e) => {
+      onClick={tap ? open : undefined}
+      onContextMenu={(e) => {
         e.preventDefault()
-        onPicker()
+        cancelPress()
+        if (!st.current.suppress) open()
       }}
       onClickCapture={(e) => {
         if (st.current.suppress) {
@@ -1400,8 +1613,8 @@ function Gesture({ onReply, onPicker, children }: { onReply: () => void; onPicke
           cur.suppress = true
           cur.down = false
           if (typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate(10)
-          onPicker()
-        }, 450)
+          open()
+        }, 420)
       }}
       onPointerMove={(e) => {
         const cur = st.current
@@ -1410,7 +1623,7 @@ function Gesture({ onReply, onPicker, children }: { onReply: () => void; onPicke
         const dy = e.clientY - cur.y
         if (!cur.swiping && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) {
           cancelPress()
-          if (Math.abs(dx) > Math.abs(dy) * 1.2 && dx > 0) {
+          if (canReply && Math.abs(dx) > Math.abs(dy) * 1.2 && dx > 0) {
             cur.swiping = true
             try {
               e.currentTarget.setPointerCapture(e.pointerId)
@@ -1457,7 +1670,7 @@ function Gesture({ onReply, onPicker, children }: { onReply: () => void; onPicke
   )
 }
 
-/** ✓ sent · ✓✓ delivered · ✓✓ blue read. `onDark` = on the blue bubble. */
+/** ✓ sent · ✓✓ delivered · ✓✓ blue read. `onDark` = on your own (yellow) bubble. */
 function Ticks({ tick, onDark = false }: { tick: Tick; onDark?: boolean }) {
   const Icon = tick === 'sent' ? Check : CheckCheck
   const label = tick === 'read' ? 'Read' : tick === 'delivered' ? 'Delivered' : 'Sent'
@@ -1472,18 +1685,25 @@ function Ticks({ tick, onDark = false }: { tick: Tick; onDark?: boolean }) {
   )
 }
 
-/** Small pill at the bubble's bottom corner: the emojis used (and how many people if more than one). */
-function ReactionChip({ reactions, mine, onOpen }: { reactions: ChatReaction[]; mine: boolean; onOpen: () => void }) {
-  const emojis = [...new Set(reactions.map((r) => r.emoji))].slice(0, 3)
+/** One small pill per emoji on the bubble's bottom corner, with a count; yours is yellow. */
+function ReactionChip({ reactions, mine, myName, onOpen }: { reactions: ChatReaction[]; mine: boolean; myName: string; onOpen: () => void }) {
+  const emojis = [...new Set(reactions.map((r) => r.emoji))].slice(0, 4)
   return (
     <button
       type="button"
-      className={`${styles.chip} ${mine ? styles.chipMine : ''}`}
+      className={`${styles.chipRow} ${mine ? styles.chipMine : ''}`}
       onClick={onOpen}
       aria-label={`${reactions.length} reaction${reactions.length === 1 ? '' : 's'}: who reacted`}
     >
-      <span>{emojis.join('')}</span>
-      {reactions.length > 1 ? <span className={styles.chipCount}>{reactions.length}</span> : null}
+      {emojis.map((emoji) => {
+        const these = reactions.filter((r) => r.emoji === emoji)
+        return (
+          <span key={emoji} className={`${styles.chip} ${motion.pop} ${these.some((r) => r.username === myName) ? styles.chipYours : ''}`}>
+            {emoji}
+            {these.length > 1 ? <span className={styles.chipCount}>{these.length}</span> : null}
+          </span>
+        )
+      })}
     </button>
   )
 }
@@ -1742,7 +1962,7 @@ function NeighboursView({
   }, [chat.hostelId])
 
   return (
-    <div className={styles.screen}>
+    <Screen className={styles.screen}>
       <NavBar title="Neighbours" onBack={onBack} />
       <div className={styles.scroll}>
         {neighbours == null && !error ? <AppLoading label="Loading neighbours…" /> : null}
@@ -1766,6 +1986,6 @@ function NeighboursView({
           </div>
         ))}
       </div>
-    </div>
+    </Screen>
   )
 }

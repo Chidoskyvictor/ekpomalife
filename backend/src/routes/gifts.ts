@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { getSessionUser } from '../auth/current-user.js'
 import { pool } from '../db.js'
+import { onIctPlayerBack } from '../game/ict-rewards.js'
 
 /**
  * Gifts paid to players by Ekpoma Life (e.g. the downtime apology in sql/087). The money is
@@ -13,6 +14,8 @@ export async function giftsRoutes(app: FastifyInstance) {
   app.get('/gifts/unseen', limit, async (request, reply) => {
     const user = await getSessionUser(request)
     if (!user) return reply.code(401).send({ ok: false, error: 'Log in to play.' })
+    // ICT challenge money that became ready while they were away is paid here, so its popup shows now
+    await onIctPlayerBack(user.id).catch((error) => request.log.error(error))
     const { rows } = await pool.query<{ gift_id: string; amount: string; title: string; message: string; signed: string | null }>(
       `SELECT g.gift_id, g.amount, g.title, g.message, g.signed
          FROM player_gifts g

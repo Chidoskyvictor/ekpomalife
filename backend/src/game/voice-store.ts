@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { AwsClient } from 'aws4fetch'
 import { env } from '../env.js'
@@ -43,6 +43,16 @@ export async function putVoice(key: string, data: Buffer, contentType: string): 
   const file = path.join(LOCAL_DIR, key)
   await mkdir(path.dirname(file), { recursive: true })
   await writeFile(file, data)
+}
+
+export async function deleteVoice(key: string): Promise<void> {
+  if (!safeKey(key)) return
+  if (r2) {
+    const res = await r2.client.fetch(`${r2.base}/${key}`, { method: 'DELETE' })
+    if (!res.ok && res.status !== 404) throw new Error(`R2 delete failed: ${res.status}`)
+    return
+  }
+  await unlink(path.join(LOCAL_DIR, key)).catch(() => {})
 }
 
 /** How long a signed voice-note link works. */

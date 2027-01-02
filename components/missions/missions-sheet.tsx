@@ -1,32 +1,21 @@
 'use client'
 
 import { RefreshCw } from 'lucide-react'
-import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useGame } from '@/hooks/use-game'
-import { runTimed } from '@/lib/game/activity'
 import { useStreak } from '@/lib/game/daily-api'
-import { getPlace } from '@/lib/game/places'
-import { playSfx } from '@/lib/audio/sfx'
-import { missionAction, refreshMissions, ROLE_TAG, useMissions, type MissionView } from '@/lib/game/missions-api'
-import { pushNavigation } from '@/lib/navigation/safe-nav'
+import { refreshMissions, ROLE_TAG, useMissions } from '@/lib/game/missions-api'
 import { BottomSheet } from '@/components/ui/bottom-sheet'
+import { missionStep, missionWhere, untilLabel, useMissionActions } from './use-mission-actions'
 import styles from './missions.module.css'
-
-function untilLabel(ms: number) {
-  const mins = Math.max(0, Math.round(ms / 60_000))
-  const h = Math.floor(mins / 60)
-  return h > 0 ? `${h}h ${mins % 60}m` : `${mins}m`
-}
 
 /** Today's 3 missions: Go takes you to the place, Start runs it there, ↻ swaps one (once a day). */
 export function MissionsSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const router = useRouter()
-  const { state, isGuest, select, notifyToast, refreshServer } = useGame()
+  const { state, isGuest } = useGame()
+  const { busy, go, start, swap } = useMissionActions(onClose)
   const view = useMissions(!isGuest)
   const streak = useStreak(!isGuest)
-  const [busy, setBusy] = useState<string | null>(null)
   const [, setTick] = useState(0)
 
   useEffect(() => {
@@ -38,39 +27,6 @@ export function MissionsSheet({ open, onClose }: { open: boolean; onClose: () =>
 
   if (!open || isGuest) return null
   const here = state?.locationId ?? ''
-
-  const go = (m: MissionView) => {
-    const place = m.places[0]
-    if (!place) return
-    onClose()
-    select(place)
-    pushNavigation(router, '/')
-  }
-
-  const start = async (m: MissionView) => {
-    setBusy(m.id)
-    const started = await missionAction('start', m.id)
-    if (!started.ok) {
-      setBusy(null)
-      notifyToast(started.error, false)
-      return
-    }
-    onClose()
-    await runTimed({ emoji: m.emoji, title: m.title, seconds: m.seconds }, async () => {
-      const done = await missionAction('finish', m.id)
-      notifyToast(done.ok ? done.message : done.error, done.ok && !done.message.startsWith('🚨'))
-      if (done.ok && !done.message.startsWith('🚨')) playSfx('missionDone')
-      void refreshServer()
-    })
-    setBusy(null)
-  }
-
-  const swap = async (m: MissionView) => {
-    setBusy(m.id)
-    const res = await missionAction('swap', m.id)
-    setBusy(null)
-    notifyToast(res.ok ? res.message : res.error, res.ok)
-  }
 
   const done = view?.doneCount ?? 0
   const total = view?.missions.length ?? 3
@@ -128,11 +84,7 @@ export function MissionsSheet({ open, onClose }: { open: boolean; onClose: () =>
 
           <div className={styles.list}>
             {view.missions.map((m) => {
-              const atPlace = m.places.includes(here)
               const running = busy === m.id
-              const placeName = getPlace(m.places[0])?.label ?? 'around Ekpoma'
-              const tutorialAuto = m.auto === 'eat' || m.auto === 'ride' || m.auto === 'text'
-              const where = m.auto === 'bond' || tutorialAuto ? 'Anywhere' : m.places.length > 1 ? `${placeName} or nearby` : placeName
               return (
                 <article key={m.id} className={`${styles.card} ${m.done ? styles.cardDone : ''} ${m.role === 'detty' ? styles.cardDetty : ''}`}>
                   <div className={styles.cardTop}>
@@ -146,7 +98,7 @@ export function MissionsSheet({ open, onClose }: { open: boolean; onClose: () =>
                       </div>
                       <p className={styles.title}>{m.title}</p>
                       <p className={styles.where}>
-                        📍 {where}
+                        📍 {missionWhere(m)}
                         {m.seconds ? ` · ~${m.seconds}s` : ''}
                         {m.hours ? ` · ${m.hours}` : ''}
                       </p>
@@ -163,7 +115,7 @@ export function MissionsSheet({ open, onClose }: { open: boolean; onClose: () =>
                     <div className={styles.actions}>
                       {m.auto === 'bond' ? (
                         <span className={styles.auto}>Counts as you chat and wave</span>
-                      ) : atPlace && m.auto !== 'lecture' ? (
+                      ) : missionStep(m, here) === 'start' ? (
                         <button type="button" className={styles.go} disabled={Boolean(busy)} onClick={() => void start(m)}>
                           {running ? '…' : 'Start'}
                         </button>

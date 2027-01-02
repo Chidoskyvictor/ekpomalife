@@ -63,7 +63,7 @@
 .offline {
   position: fixed;
   left: 50%;
-  top: calc(env(safe-area-inset-top, 0px) + 76px);
+  top: calc(env(safe-area-inset-top, 0px) + 114px);
   z-index: calc(var(--z-hud, 50) + 5);
   display: flex;
   align-items: center;
