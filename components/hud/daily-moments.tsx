@@ -14,6 +14,7 @@ import {
   type StoryChoiceResult,
   type StoryView,
 } from '@/lib/game/daily-api'
+import { useExamOpenFlag } from '@/lib/game/exam-open'
 import { useTrip } from '@/lib/game/trip'
 import styles from './daily-moments.module.css'
 
@@ -21,11 +22,12 @@ const STORY_POLL_MS = 20 * 60_000
 
 /*
  * Two centred cards, one at a time: the daily check-in (first load of the day) and a story moment
- * (server decides if and when, at most 2 a day). Never shows during a ride.
+ * (server decides if and when, at most 2 a day). Never shows during a ride or a CBT paper.
  */
 export function DailyMoments() {
   const { state, isGuest, refreshServer } = useGame()
   const trip = useTrip()
+  const inExam = useExamOpenFlag()
   const reduce = useReducedMotion() ?? false
   const [checkin, setCheckin] = useState<CheckinResult | null>(null)
   const [story, setStory] = useState<StoryView | null>(null)
@@ -33,7 +35,7 @@ export function DailyMoments() {
   const [busy, setBusy] = useState(false)
   const [checkinDone, setCheckinDone] = useState(false)
 
-  const ready = !isGuest && Boolean(state) && !trip
+  const ready = !isGuest && Boolean(state) && !trip && !inExam
 
   // Daily check-in: once per browser day, then the server decides whether it pays
   useEffect(() => {

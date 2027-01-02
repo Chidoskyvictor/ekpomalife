@@ -14,7 +14,7 @@ import { hubDeskSpots } from './hub-desks'
  * using room-shifts.json (where the build moved each piece of furniture).
  */
 
-export type RoomLayoutId = 'single-room' | 'selfcon' | 'one-bedroom' | 'hostel' | 'club-sazza' | 'lecture-hall' | 'office' | 'street'
+export type RoomLayoutId = 'single-room' | 'selfcon' | 'one-bedroom' | 'hostel' | 'club-sazza' | 'lecture-hall' | 'office' | 'ict' | 'street'
 
 /** [minX, minZ, maxX, maxZ] */
 export type Rect = [number, number, number, number]
@@ -41,6 +41,8 @@ export type RoomLayout = {
   /** Furniture and inside walls, before adding the character's radius. */
   blocks: Rect[]
   start: [number, number]
+  /** Which way you face when you come in (default: toward the corner camera). */
+  startHeading?: number
   spots: Partial<Record<SpotKey, FurnitureSpot>>
   /** Invisible tap boxes over each piece: [minX, minY, minZ, maxX, maxY, maxZ]. */
   tapBoxes: Partial<Record<SpotKey, TapBox>>
@@ -50,6 +52,11 @@ export type RoomLayout = {
   view: RoomView
   /** Camera distance multiplier: bigger homes pull the camera back. */
   cameraScale: number
+  /**
+   * Phones held upright: how much width the camera takes in (half the width over the distance), so the room fills
+   * every phone's width the same. Unset: the older fixed lens, which leaves rooms small on tall phones.
+   */
+  phoneFit?: number
   /** Walking speed (m/s); faster in bigger homes so crossing them doesn't drag. */
   speed: number
   /** Clubs keep their own dark neon lighting whatever the time of day. */
@@ -331,7 +338,7 @@ function grow(small: SmallLayout, { k, shifts }: Grown): RoomLayout {
   }
 }
 
-export const ROOM_LAYOUTS: Record<Exclude<RoomLayoutId, 'street' | 'lecture-hall' | 'office'>, RoomLayout> = {
+export const ROOM_LAYOUTS: Record<Exclude<RoomLayoutId, 'street' | 'lecture-hall' | 'office' | 'ict'>, RoomLayout> = {
   'single-room': SINGLE_ROOM,
   selfcon: grow(SELFCON_SMALL, ROOM_SHIFTS.selfcon),
   'one-bedroom': grow(ONE_BEDROOM_SMALL, ROOM_SHIFTS['one-bedroom']),

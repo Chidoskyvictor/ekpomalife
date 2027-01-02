@@ -7,13 +7,26 @@ import type { Group } from 'three'
 import { CharacterFigure, type FigurePose } from '@/components/look/character-figure'
 import { normalizeAppearance, type Appearance } from '@/lib/game/look'
 import type { Peer } from '@/lib/game/club-live'
+import { PULLED_IN } from '@/lib/game/ict-hall'
+
+type PeerOptions = {
+  /** Is this spot a seat at a computer? People sitting there are writing. */
+  atDesk?: (x: number, z: number) => boolean
+  /** Show name tags and speech. */
+  names?: boolean
+  /** Name tags keep one readable size however near or far the camera is. */
+  steady?: boolean
+}
 
 /** One other player: glides to their latest position and plays their pose, with a name tag. */
-function PeerFigure({ peer, bubble, onTap }: { peer: Peer; bubble?: string; onTap?: (peer: Peer) => void }) {
+function PeerFigure({ peer, bubble, onTap, atDesk, names = true, steady = false }: { peer: Peer; bubble?: string; onTap?: (peer: Peer) => void } & PeerOptions) {
   const body = useRef<Group>(null)
   const moving = useRef(false)
   const pose = useRef<FigurePose | null>(null)
   const placed = useRef(false)
+  // Their mouse hand clicks when their paper changes: an answer picked, the next question
+  const paper = useRef<string | undefined>(undefined)
+  const clicks = useRef(0)
 
   useFrame((_, delta) => {
     const group = body.current
@@ -21,8 +34,10 @@ function PeerFigure({ peer, bubble, onTap }: { peer: Peer; bubble?: string; onTa
     if (!group) return
     group.visible = !!s
     if (!s) return
+    const writing = s.pose === 'sit' && Boolean(atDesk?.(s.x, s.z))
+    const z = writing ? s.z - PULLED_IN : s.z
     if (!placed.current) {
-      group.position.set(s.x, s.y, s.z)
+      group.position.set(s.x, s.y, z)
       group.rotation.y = s.h
       placed.current = true
     }
@@ -30,17 +45,21 @@ function PeerFigure({ peer, bubble, onTap }: { peer: Peer; bubble?: string; onTa
     const k = Math.min(1, delta * 10)
     group.position.x += (s.x - group.position.x) * k
     group.position.y += (s.y - group.position.y) * k
-    group.position.z += (s.z - group.position.z) * k
+    group.position.z += (z - group.position.z) * k
     let turn = s.h - group.rotation.y
     turn = Math.atan2(Math.sin(turn), Math.cos(turn))
     group.rotation.y += turn * k
     moving.current = s.moving
-    pose.current = s.pose === 'walk' || s.pose === 'idle' ? null : s.pose
+    if (s.paper !== paper.current) {
+      paper.current = s.paper
+      clicks.current += 1
+    }
+    pose.current = s.pose === 'walk' || s.pose === 'idle' ? null : writing ? 'exam' : s.pose
   })
 
   return (
     <group ref={body} visible={false}>
-      <CharacterFigure appearance={normalizeAppearance(peer.appearance as Partial<Appearance>)} moving={moving} pose={pose} />
+      <CharacterFigure appearance={normalizeAppearance(peer.appearance as Partial<Appearance>)} moving={moving} pose={pose} clicks={clicks} />
       {onTap ? (
         // See-through capsule over the body takes the tap (opens their card)
         <mesh
@@ -54,7 +73,8 @@ function PeerFigure({ peer, bubble, onTap }: { peer: Peer; bubble?: string; onTa
           <meshBasicMaterial transparent opacity={0} depthWrite={false} />
         </mesh>
       ) : null}
-      <Html position={[0, 2.15, 0]} center distanceFactor={9} zIndexRange={[10, 0]} style={{ pointerEvents: 'none' }}>
+      {/* Hidden, not removed: a tag added while its person is behind the camera would float in the wrong place */}
+      <Html position={[0, atDesk ? 1.9 : 2.15, 0]} center distanceFactor={steady ? undefined : 9} zIndexRange={[10, 0]} style={{ pointerEvents: 'none', visibility: names ? 'visible' : 'hidden' }}>
         <span
           style={{
             display: 'inline-block',
@@ -100,18 +120,19 @@ export function ClubPeers({
   roster,
   bubbles,
   onTap,
+  ...options
 }: {
   peers: MutableRefObject<Map<string, Peer>>
   roster: number
   /** Reactions / lines over people's heads, by userId (shown in place of their name for a moment). */
   bubbles?: Record<string, string>
   onTap?: (peer: Peer) => void
-}) {
+} & PeerOptions) {
   void roster
   return (
     <>
       {[...peers.current.values()].map((peer) => (
-        <PeerFigure key={peer.userId} peer={peer} bubble={bubbles?.[peer.userId]} onTap={onTap} />
+        <PeerFigure key={peer.userId} peer={peer} bubble={bubbles?.[peer.userId]} onTap={onTap} {...options} />
       ))}
     </>
   )

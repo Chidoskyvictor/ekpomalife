@@ -1,246 +1,153 @@
-/* Bottom bar: floating white pill, Map raised in the middle as a big blue circle. */
+/* Bottom bar: your avatar (me-card.tsx), three tabs in a slim pill, and the phone on its own circle.
+   Colours are --nav-* in app/globals.css: white by day, navy in dark mode. Things above it use --nav-space. */
 
 .nav {
-  pointer-events: auto;
-  display: flex;
-  width: 100%;
-  max-width: 420px;
-  margin-inline: auto;
-  justify-content: center;
-  /* room for the raised Map button */
-  padding-top: 14px;
-}
-
-.pill {
-  position: relative;
   display: grid;
   width: 100%;
-  height: 56px;
-  grid-template-columns: repeat(4, 1fr);
+  max-width: 440px;
+  box-sizing: border-box;
+  grid-template-columns: minmax(0, 1fr) 44px;
   align-items: center;
-  border: 1px solid rgba(17, 24, 39, 0.06);
+  gap: 12px;
+  /* the left end stays free for the avatar */
+  padding: 0 8px 0 64px;
+  pointer-events: none;
+}
+
+.bar {
+  display: flex;
+  height: 44px;
+  box-sizing: border-box;
+  padding: 3px;
+  border: 1px solid var(--nav-line);
   border-radius: var(--r-pill);
-  background: rgb(var(--glass-rgb) / 0.96);
-  box-shadow:
-    0 10px 30px rgba(17, 24, 39, 0.14),
-    0 2px 6px rgba(17, 24, 39, 0.06);
-  transition: height 0.2s ease;
+  background: var(--nav-bg);
+  box-shadow: 0 3px 0 var(--nav-edge);
+  pointer-events: auto;
+}
+
+.tab,
+.phone {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--nav-muted);
+  cursor: pointer;
+  font-family: var(--font-ui);
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition: color 150ms ease, transform 150ms ease;
 }
 
 .tab {
-  position: relative;
-  display: flex;
-  height: 100%;
-  min-width: 48px;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  border: 0;
-  background: transparent;
-  color: var(--ink-2);
-  font-family: var(--font-ui);
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  transition: color 0.15s ease, transform 0.15s ease;
+  min-width: 0;
+  flex: 1 1 0;
+  gap: 6px;
 }
 
-.tab:focus-visible {
-  outline: 2px solid #2f6bf0;
-  outline-offset: -4px;
-  border-radius: var(--r-pill);
+/* Small to look at, 48px tall to tap */
+.tab::after,
+.phone::after {
+  content: '';
+  position: absolute;
+  inset: -6px 0;
 }
 
-.icon {
-  position: relative;
-  display: grid;
-  place-items: center;
+.phone::after {
+  inset: -3px;
 }
 
-.icon svg {
-  width: 22px;
-  height: 22px;
+.active {
+  flex-grow: 1.35;
+  background: var(--nav-active);
+  box-shadow: inset 0 -3px 0 var(--nav-active-edge);
+  color: var(--nav-on-active);
+}
+
+.tab svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
 }
 
 .label {
-  font-size: var(--fs-12);
+  font-size: var(--fs-14);
   font-weight: 700;
   line-height: 1;
-  letter-spacing: -0.01em;
-  transition: opacity 0.15s ease, max-height 0.2s ease;
-  max-height: 14px;
-  overflow: hidden;
 }
 
-/* Current tab: blue, with a short line under the label */
-.active {
-  color: #2f6bf0;
+.phone {
+  width: 44px;
+  height: 44px;
+  box-sizing: border-box;
+  border: 1px solid var(--nav-line);
+  background: var(--nav-bg);
+  box-shadow: 0 3px 0 var(--nav-edge);
+  pointer-events: auto;
 }
 
-.tab:not(.mapTab).active::after {
-  content: '';
-  position: absolute;
-  bottom: 5px;
-  left: 50%;
-  width: 16px;
-  height: 3px;
-  border-radius: 3px;
-  background: #2f6bf0;
-  transform: translateX(-50%);
+/* The handset leans out of its circle */
+.handset {
+  width: 30px;
+  height: 38px;
+  transform: translateY(-5px) rotate(-8deg);
+  transition: transform 150ms ease;
 }
 
-/* Map: a raised blue circle that pokes out above the pill */
-.mapTab {
-  justify-content: flex-end;
-  padding-bottom: 7px;
-  color: #2f6bf0;
-}
-
-.mapBubble {
-  position: absolute;
-  top: -20px;
-  left: 50%;
-  display: grid;
-  width: 54px;
-  height: 54px;
-  place-items: center;
-  border: 4px solid #fff;
-  border-radius: 50%;
-  background: linear-gradient(160deg, #4f86ff 0%, #2f6bf0 55%, #1f4fd1 100%);
-  box-shadow: 0 8px 18px rgba(47, 107, 240, 0.4);
-  color: #fff;
-  transform: translateX(-50%);
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
-}
-
-.mapBubble svg {
-  width: 24px;
-  height: 24px;
-}
-
-.mapTab:not(.active) .mapBubble {
-  background: linear-gradient(160deg, #6b95f5 0%, #4b7ae8 100%);
-  box-shadow: 0 6px 14px rgba(47, 107, 240, 0.28);
-}
-
-.mapTab:not(.active) {
-  color: var(--ink-2);
+.phoneOpen .handset {
+  transform: translateY(-7px) rotate(0deg);
 }
 
 .badge {
   position: absolute;
-  top: -5px;
-  right: -9px;
-  min-width: 17px;
-  height: 17px;
+  top: -7px;
+  right: -5px;
+  min-width: 18px;
+  height: 18px;
+  box-sizing: border-box;
   padding: 0 4px;
-  border: 2px solid #fff;
+  border: 2px solid var(--nav-bg);
   border-radius: var(--r-pill);
-  background: #ff3b30;
+  background: #d92d20;
   color: #fff;
   font-size: var(--fs-12);
+  font-variant-numeric: tabular-nums;
   font-weight: 800;
-  line-height: 13px;
+  line-height: 14px;
   text-align: center;
-  font-feature-settings: 'tnum' 1;
-}
-
-.lowBattery {
-  color: var(--bad);
 }
 
 .tab:active {
-  transform: scale(0.94);
+  transform: scale(0.96);
 }
 
-.mapTab:active .mapBubble {
-  transform: translateX(-50%) scale(0.94);
+/* Pressed: it sinks onto its edge */
+.phone:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--nav-edge);
 }
 
-/* A place sheet is open: icons only, slimmer, so the sheet gets the room */
-.compact .pill {
-  height: 48px;
+.tab:focus-visible,
+.phone:focus-visible {
+  outline: 3px solid #1f7ae0;
+  outline-offset: 1px;
 }
 
-.compact .label {
-  max-height: 0;
-  opacity: 0;
-}
-
-.compact .tab:not(.mapTab).active::after {
-  bottom: 6px;
-}
-
-.compact .mapBubble {
-  top: -14px;
-  width: 46px;
-  height: 46px;
-}
-
-.compact .mapBubble svg {
-  width: 21px;
-  height: 21px;
-}
-
-/* Desktop: labels always on, hover lifts a tab */
-@media (min-width: 900px) and (hover: hover) {
-  .compact .pill {
-    height: 56px;
-  }
-
-  .compact .label {
-    max-height: 14px;
-    opacity: 1;
-  }
-
-  .tab:not(.mapTab):hover {
-    color: #2f6bf0;
-    transform: translateY(-2px);
-  }
-
-  .mapTab:hover .mapBubble {
-    transform: translateX(-50%) translateY(-2px);
-    box-shadow: 0 12px 24px rgba(47, 107, 240, 0.45);
+@media (hover: hover) {
+  .tab:not(.active):hover {
+    color: var(--nav-ink);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .tab,
-  .mapBubble,
-  .pill,
-  .label {
+  .phone,
+  .handset {
     transition: none;
-  }
-
-  .tab:active,
-  .tab:not(.mapTab):hover {
-    transform: none;
-  }
-}
-
-/* Map button breathes: a soft halo (opacity + scale only, 2.8s, off for reduced motion). */
-.mapBubble::after {
-  content: '';
-  position: absolute;
-  inset: -8px;
-  border-radius: 50%;
-  border: 2px solid rgba(47, 107, 240, 0.45);
-  opacity: 0;
-  pointer-events: none;
-  animation: mapHalo 2.8s ease-out 1.2s infinite;
-}
-
-.compact .mapBubble::after {
-  animation: none;
-}
-
-@keyframes mapHalo {
-  0% { opacity: 0.8; transform: scale(0.82); }
-  70%, 100% { opacity: 0; transform: scale(1.25); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .mapBubble::after {
-    animation: none;
   }
 }

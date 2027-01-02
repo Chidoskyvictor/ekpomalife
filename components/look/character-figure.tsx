@@ -20,7 +20,7 @@ import {
 } from 'three'
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { hairFitFor, type HairFit } from '@/lib/game/hair-config'
-import { applyPairPose, applyTypePose, findPairBones, isPairPose, type PairBones, type PairPose } from './pair-pose'
+import { applyExamPose, applyPairPose, applyTypePose, findPairBones, isPairPose, type PairBones, type PairPose } from './pair-pose'
 import { meshoptDecoder } from '@/lib/game/meshopt'
 import {
   CHARACTER_GLB,
@@ -587,7 +587,7 @@ function FittedHair({
 }
 
 /** Clips baked into the rigged body GLBs (see blender/rig.py). */
-export type FigurePose = 'idle' | 'walk' | 'sit' | 'type' | 'bath' | 'dance' | PairPose
+export type FigurePose = 'idle' | 'walk' | 'sit' | 'type' | 'exam' | 'bath' | 'dance' | PairPose
 
 /**
  * Plays the model's clips: `pose.current` picks one; otherwise "walk" while
@@ -598,10 +598,13 @@ function useFigureClips(
   clips: AnimationClip[],
   moving?: RefObject<boolean>,
   pose?: RefObject<FigurePose | null>,
+  clicks?: RefObject<number>,
 ) {
   const state = useRef<{ mixer: AnimationMixer; actions: Map<string, AnimationAction>; current: string } | null>(null)
   /** Paired pose (hug, kiss...) blended over idle: bones + current blend weight. */
-  const pair = useRef<{ bones: PairBones | null; weight: number; pose: PairPose | null; clock: number; typing: number }>({ bones: null, weight: 0, pose: null, clock: 0, typing: 0 })
+  /** The head as the clip left it, put back each frame: a held clip doesn't rewrite it, and the exam's tilt would add up. */
+  const headAt = useRef<Quaternion | null>(null)
+  const pair = useRef<{ bones: PairBones | null; weight: number; pose: PairPose | null; clock: number; typing: number; exam: number; clicks: number; click: number }>({ bones: null, weight: 0, pose: null, clock: 0, typing: 0, exam: 0, clicks: 0, click: 9 })
 
   useEffect(() => {
     if (clips.length === 0) return
@@ -609,7 +612,8 @@ function useFigureClips(
     const actions = new Map(clips.map((clip) => [clip.name.toLowerCase(), mixer.clipAction(clip)]))
     actions.get('idle')?.play()
     state.current = { mixer, actions, current: 'idle' }
-    pair.current = { bones: findPairBones(root), weight: 0, pose: null, clock: 0, typing: 0 }
+    headAt.current = null
+    pair.current = { bones: findPairBones(root), weight: 0, pose: null, clock: Math.random() * 20, typing: 0, exam: 0, clicks: 0, click: 9 }
     return () => {
       mixer.stopAllAction()
       mixer.uncacheRoot(root)
@@ -622,14 +626,20 @@ function useFigureClips(
     if (!anim) return
     const asked = pose?.current ?? null
     const pairPose = isPairPose(asked) ? asked : null
-    const want = pairPose ? 'idle' : asked === 'type' ? 'sit' : (asked ?? (moving?.current ? 'walk' : 'idle'))
+    const want = pairPose ? 'idle' : asked === 'type' || asked === 'exam' ? 'sit' : (asked ?? (moving?.current ? 'walk' : 'idle'))
     if (want !== anim.current && anim.actions.has(want)) {
       const to = anim.actions.get(want)!
       to.reset().setEffectiveWeight(1).fadeIn(0.25).play()
       anim.actions.get(anim.current)?.fadeOut(0.25)
       anim.current = want
     }
+    // Writing an exam, the whole body holds still: no swaying, no nodding
+    const sitting = anim.actions.get('sit')
+    if (sitting) sitting.timeScale = asked === 'exam' ? 0 : 1
+    const head = pair.current.bones?.head
+    if (head && headAt.current) head.quaternion.copy(headAt.current)
     anim.mixer.update(Math.min(delta, 0.1))
+    headAt.current = head && (asked === 'exam' || pair.current.exam > 0) ? (headAt.current ?? new Quaternion()).copy(head.quaternion) : null
     // Paired pose (hug, kiss...): eases in and out, applied after the clip so it sits on top of the idle
     const p = pair.current
     if (pairPose) p.pose = pairPose
@@ -640,6 +650,19 @@ function useFigureClips(
     if (p.bones && p.typing > 0) {
       root.parent?.updateWorldMatrix(true, false)
       applyTypePose(p.bones, (root.parent ?? root).getWorldQuaternion(new Quaternion()), p.typing, p.clock)
+    }
+    // Sitting an exam: still, but for a click each time `clicks` goes up (nobody counting: one every now and then)
+    p.exam = Math.max(0, Math.min(1, p.exam + (asked === 'exam' ? 1 : -1) * Math.min(delta, 0.1) * 3.5))
+    if (p.bones && p.exam > 0) {
+      p.click += delta
+      if (clicks ? clicks.current !== p.clicks : p.click > 11) {
+        p.clicks = clicks?.current ?? 0
+        p.click = clicks ? 0 : Math.random() * -6
+      }
+      const origin = root.parent?.parent ?? root
+      origin.updateWorldMatrix(true, false)
+      const press = p.click > 0 && p.click < 0.28 ? Math.sin((p.click / 0.28) * Math.PI) : 0
+      applyExamPose(p.bones, origin.matrixWorld, origin.getWorldQuaternion(new Quaternion()), p.exam, press)
     }
     if (p.bones && p.pose && p.weight > 0) {
       root.parent?.updateWorldMatrix(true, false)
@@ -655,12 +678,14 @@ function ImportedFigure({
   hairTune,
   moving,
   pose,
+  clicks,
 }: {
   url: string
   appearance: Appearance
   hairTune?: HairFit | null
   moving?: RefObject<boolean>
   pose?: RefObject<FigurePose | null>
+  clicks?: RefObject<number>
 }) {
   const { scene, animations } = useGLTF(url)
   const stored = hairFitFor(appearance.body, appearance.hair)
@@ -700,7 +725,7 @@ function ImportedFigure({
       headSize,
     }
   }, [scene, url, appearance.body, appearance.skin, appearance.topColor, appearance.bottomColor])
-  useFigureClips(fit.clone, animations, moving, pose)
+  useFigureClips(fit.clone, animations, moving, pose, clicks)
 
   return (
     <group position={fit.position} scale={fit.scale}>
@@ -722,6 +747,7 @@ export function CharacterFigure({
   hairTune = null,
   moving,
   pose,
+  clicks,
 }: {
   appearance: Appearance
   imported?: boolean
@@ -730,11 +756,13 @@ export function CharacterFigure({
   moving?: RefObject<boolean>
   /** Overrides walk/idle with a specific clip (sit on a chair, bucket bath…). */
   pose?: RefObject<FigurePose | null>
+  /** In the 'exam' pose the mouse hand clicks each time this goes up (left out: now and then on its own). */
+  clicks?: RefObject<number>
 }) {
   // Hair and body GLBs load on demand (only the style in use), never the whole set
 
   if (imported) {
-    return <ImportedFigure url={CHARACTER_GLB[appearance.body]} appearance={appearance} hairTune={hairTune} moving={moving} pose={pose} />
+    return <ImportedFigure url={CHARACTER_GLB[appearance.body]} appearance={appearance} hairTune={hairTune} moving={moving} pose={pose} clicks={clicks} />
   }
   return <ModularFigure appearance={appearance} />
 }

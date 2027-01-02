@@ -1,0 +1,15 @@
+/* "Campus After Dark" tokens (.claude/skills/ekpoma-life-ui). Scoped to [data-ui='campus'] so new screens
+   use the new look while the rest of the app keeps app/globals.css until it is moved over. */
+[data-ui='campus'] {
+  --bg: #13203a;
+  --surface: #1e3156;
+  --surface-2: #2a4170;
+  --ink: #f5f1e8;
+  --muted: #a9b6cc;
+  --accent: #ffc23a;
+  --accent-edge: #c8921a;
+  --info: #5bc8f0;
+  --ok: #3ddc97;
+  --danger: #ff6b5e;
+  --r-card: 12px;
+}

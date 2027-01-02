@@ -24,6 +24,7 @@ import { MissionsPill } from '@/components/missions/missions-pill'
 import { MarketHubSheet } from '@/components/hud/market-hub-sheet'
 import { MeCard } from '@/components/hud/me-card'
 import { PhoneDialog } from '@/components/hud/phone-dialog'
+import { useExamOpenFlag } from '@/lib/game/exam-open'
 import { PlayNav, type PlayTab } from '@/components/hud/play-nav'
 import { ProfileSheet } from '@/components/hud/profile-sheet'
 import { SettingsSheet } from '@/components/hud/settings-sheet'
@@ -89,6 +90,7 @@ export function Hud() {
   const homeBuy = useBuyUi()
   const router = useRouter()
   const pathname = usePathname()
+  const atComputer = useExamOpenFlag()
   // Leaving the place (to the map or another building) stops whatever you were doing there
   const locationId = state?.locationId
   useEffect(() => {
@@ -285,7 +287,9 @@ export function Hud() {
   }
 
   // Today's missions pill: its own slim row under the status bar
-  const missionsRow = missionsView && !phoneOpen && !buyOpen && !homeBuy.active && !driving ? missionsView : null
+  // Buy mode and the ICT computers bring their own controls, so the HUD steps aside
+  const aside = homeBuy.active || atComputer
+  const missionsRow = missionsView && !phoneOpen && !buyOpen && !aside && !driving ? missionsView : null
 
   return (
     <div
@@ -295,7 +299,7 @@ export function Hud() {
       {/* Your own car's street view: under every other HUD layer, over the map */}
       {driving ? <StreetDrive /> : null}
       {/* Buy mode has its own top pills (wallet, turn, exit), so the status bar steps aside */}
-      <div className={`${styles.safe} absolute inset-x-0 top-0`} hidden={homeBuy.active}>
+      <div className={`${styles.safe} absolute inset-x-0 top-0`} hidden={aside}>
         <div className={styles.topWrap}>
           <StatusBar
             state={state}
@@ -335,12 +339,12 @@ export function Hud() {
       <SazzaLive />
       {/* Money Ekpoma Life sent you (e.g. sorry for the downtime): once, after Welcome back */}
       <GiftNotice />
-      {hasPhone && !homeBuy.active ? <MessageChip unread={chatUnread} hidden={phoneOpen || buyOpen} /> : null}
+      {hasPhone && !aside ? <MessageChip unread={chatUnread} hidden={phoneOpen || buyOpen} /> : null}
       {!guest && hasPhone ? <BackgroundNotifications chatUnread={chatUnread} challenges={challenges.incoming.length} /> : null}
       <ChallengePopup incoming={challenges.incoming} hidden={phoneOpen} onDone={() => void challenges.reload()} />
 
-      {state && !homeBuy.active && !mapSheetOpen && !driving ? (
-        <MeCard state={state} onOpen={() => openProfile('profile')} onNeeds={() => openProfile('needs')} raised={placeSheet} />
+      {state && !aside && !mapSheetOpen && !driving ? (
+        <MeCard state={state} onOpen={() => openProfile('profile')} onNeeds={() => openProfile('needs')} />
       ) : null}
 
       {/* Map: your house — flies the camera there and opens its sheet (address + how to get there) */}
@@ -364,16 +368,15 @@ export function Hud() {
       {STREET_AND_TRAVEL && state ? <TravelControl /> : null}
 
       {/* Inside a building or your house: a radio button (the phone has no radio) */}
-      {inBuilding && !placeSheet && !phoneOpen && !buyOpen && !homeBuy.active && !driving ? <RadioDock /> : null}
+      {inBuilding && !placeSheet && !phoneOpen && !buyOpen && !aside && !driving ? <RadioDock /> : null}
 
-      {homeBuy.active || driving ? null : <div className={styles.bottomDock}>
+      {aside || driving ? null : <div className={styles.bottomDock}>
         <div className={styles.bottomRow}>
           <div className={styles.navSlot}>
             <PlayNav
               value={tab}
               onValueChange={onTab}
               badges={{ phone: unread }}
-              compact={placeSheet}
             />
           </div>
         </div>

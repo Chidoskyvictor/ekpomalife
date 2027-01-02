@@ -1,70 +1,81 @@
 'use client'
 
-import { House, Map, ShoppingBag, Smartphone, type LucideIcon } from 'lucide-react'
+import { Armchair, House, Map } from 'lucide-react'
 import styles from './play-nav.module.css'
 
 export type PlayTab = 'home' | 'buy' | 'map' | 'phone'
 
-const TABS: { id: PlayTab; Icon: LucideIcon; label: string }[] = [
-  { id: 'home', Icon: House, label: 'Home' },
-  { id: 'buy', Icon: ShoppingBag, label: 'Buy' },
-  { id: 'map', Icon: Map, label: 'Map' },
-  { id: 'phone', Icon: Smartphone, label: 'Phone' },
-]
+const TABS = [
+  { id: 'home', label: 'Home', Icon: House },
+  { id: 'buy', label: 'Buy', Icon: Armchair },
+  { id: 'map', label: 'Map', Icon: Map },
+] as const
+
+/** Low-poly handset: flat faces, no gradient. */
+function Handset({ lowBattery }: { lowBattery?: boolean }) {
+  return (
+    <svg className={styles.handset} viewBox="0 0 30 38" aria-hidden="true">
+      <path d="M8 1h16l3 3v30l-3 3H8l-3-3V4z" fill="#0d1729" />
+      <path d="M7.5 5.5h17v26h-17z" fill="#2f6bf0" />
+      <path d="M7.5 5.5h17L7.5 24z" fill="#5bc8f0" />
+      <path d="M11 13h10v7h-5l-3 3v-3h-2z" fill={lowBattery ? '#ff6b5e' : '#ffc23a'} />
+      <path d="M13 34h6" stroke="#a9b6cc" strokeWidth="1.5" />
+    </svg>
+  )
+}
 
 /**
- * The bottom bar: a floating white pill with Map raised in the middle as a big blue button
- * (it's how you get everywhere). The current tab is blue with a short line under it. With a
- * place sheet open it goes `compact`: icons only, so the sheet has more room.
+ * The bottom bar: Home, Buy and Map in a slim pill (only the current one shows its name) and the phone
+ * on its own circle. The avatar from me-card.tsx sits in the space kept free on the left.
  */
 export function PlayNav({
   value,
   onValueChange,
   badges,
   phoneBatteryLow,
-  compact = false,
 }: {
   value: PlayTab
   onValueChange: (value: PlayTab) => void
   badges?: Partial<Record<PlayTab, number>>
   phoneBatteryLow?: boolean
-  compact?: boolean
 }) {
+  const unread = badges?.phone ?? 0
   return (
-    <nav className={`${styles.nav} ${compact ? styles.compact : ''}`} aria-label="Play">
-      <div className={styles.pill} role="tablist">
+    <nav className={styles.nav} aria-label="Play">
+      <div className={styles.bar}>
         {TABS.map(({ id, Icon, label }) => {
           const active = value === id
-          const count = badges?.[id] ?? 0
-          const isMap = id === 'map'
           return (
             <button
               key={id}
               type="button"
-              role="tab"
               data-coach={`nav-${id}`}
-              aria-selected={active}
-              aria-label={count > 0 ? `${label}, ${count} new` : label}
-              className={`${styles.tab} ${isMap ? styles.mapTab : ''} ${active ? styles.active : ''}`}
+              aria-current={active ? 'page' : undefined}
+              aria-label={label}
+              className={`${styles.tab} ${active ? styles.active : ''}`}
               onClick={() => onValueChange(id)}
             >
-              <span className={isMap ? styles.mapBubble : styles.icon}>
-                <Icon
-                  aria-hidden="true"
-                  strokeWidth={isMap ? 2.4 : 2.2}
-                  className={id === 'phone' && phoneBatteryLow ? styles.lowBattery : undefined}
-                />
-                {count > 0 ? (
-                  <span className={styles.badge} aria-hidden="true">
-                    {count > 9 ? '9+' : count}
-                  </span>
-                ) : null}
-              </span>
-              <span className={styles.label}>{label}</span>
+              <Icon aria-hidden="true" strokeWidth={2.2} />
+              {active ? <span className={styles.label}>{label}</span> : null}
             </button>
           )
         })}
       </div>
+      <button
+        type="button"
+        data-coach="nav-phone"
+        aria-label={unread > 0 ? `Phone, ${unread} new` : 'Phone'}
+        aria-expanded={value === 'phone'}
+        className={`${styles.phone} ${value === 'phone' ? styles.phoneOpen : ''}`}
+        onClick={() => onValueChange('phone')}
+      >
+        <Handset lowBattery={phoneBatteryLow} />
+        {unread > 0 ? (
+          <span className={styles.badge} aria-hidden="true">
+            {unread > 9 ? '9+' : unread}
+          </span>
+        ) : null}
+      </button>
     </nav>
   )
 }

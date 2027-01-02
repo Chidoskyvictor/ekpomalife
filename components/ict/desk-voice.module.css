@@ -1,0 +1,186 @@
+/* Mic and hearing at the computer: small, off the screen, at your right */
+.dock {
+  position: absolute;
+  right: max(8px, env(safe-area-inset-right));
+  display: flex;
+  align-items: flex-start;
+  flex-direction: row-reverse;
+  gap: 8px;
+  cursor: default;
+  pointer-events: none;
+}
+
+/* A row; stacked where it stands beside the monitor */
+.buttons {
+  display: flex;
+  border: 1px solid var(--nav-line);
+  border-radius: 24px;
+  background: var(--nav-bg);
+  box-shadow: 0 3px 0 var(--nav-edge);
+  pointer-events: auto;
+}
+
+[data-beside='true'] .buttons {
+  flex-direction: column;
+}
+
+.button {
+  position: relative;
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--nav-ink);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.button:active {
+  transform: scale(0.94);
+}
+
+.button:disabled {
+  opacity: 0.5;
+}
+
+.button:focus-visible {
+  outline: 3px solid #1f55c4;
+  outline-offset: 1px;
+}
+
+.button[data-on='true'] {
+  background: #0b6e3d;
+  color: #ffffff;
+}
+
+.button[data-hear='true'] {
+  color: #1f55c4;
+}
+
+.badge {
+  position: absolute;
+  top: 2px;
+  right: 0;
+  min-width: 18px;
+  height: 18px;
+  box-sizing: border-box;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #0b6e3d;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 18px;
+}
+
+.speaking {
+  display: flex;
+  align-items: flex-end;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.speaker {
+  display: flex;
+  height: 36px;
+  box-sizing: border-box;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px 0 4px;
+  border: 1px solid #c5d0e0;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 2px 0 rgb(20 33 58 / 18%);
+  color: #14213a;
+  font-size: 14px;
+  font-weight: 700;
+  animation: arrive 160ms ease-out;
+}
+
+.name {
+  overflow: hidden;
+  max-width: 96px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bars {
+  display: flex;
+  height: 14px;
+  align-items: center;
+  gap: 2px;
+}
+
+.bars i {
+  width: 3px;
+  height: 14px;
+  border-radius: 2px;
+  background: #0b6e3d;
+  animation: talk 620ms ease-in-out infinite alternate;
+}
+
+.bars i:nth-child(2) {
+  animation-delay: -260ms;
+}
+
+.bars i:nth-child(3) {
+  animation-delay: -440ms;
+}
+
+@keyframes talk {
+  from {
+    transform: scaleY(0.3);
+  }
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateX(8px);
+  }
+}
+
+/* Looking around: speakers stack up from the corner, clear of the big button */
+[data-low='true'] .speaking {
+  position: absolute;
+  right: 0;
+  bottom: 54px;
+  flex-direction: column-reverse;
+}
+
+/* Full page: in the header, speakers' faces in one row just below it */
+.inline {
+  position: relative;
+  right: auto;
+}
+
+.inline .buttons {
+  box-shadow: none;
+}
+
+.inline .speaking {
+  position: absolute;
+  z-index: 1;
+  top: 48px;
+  right: 0;
+  flex-direction: row;
+}
+
+.inline .speaker {
+  height: 32px;
+  padding-right: 8px;
+}
+
+.inline .name {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .speaker,
+  .bars i {
+    animation: none;
+  }
+}

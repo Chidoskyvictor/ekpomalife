@@ -9,6 +9,8 @@ export type RoomCameraPlacement = {
   fov: number
   minDistance: number
   maxDistance: number
+  /** Upright screens: see RoomLayout.phoneFit. */
+  phoneFit?: number
 }
 
 /** Portrait phone reference (matches approved room screenshot). */
@@ -77,7 +79,10 @@ export function applyRoomCamera(
   placement: RoomCameraPlacement = ROOM_CAMERA,
 ) {
   const aspect = viewport.width / Math.max(viewport.height, 1)
-  camera.fov = roomCameraFovForAspect(aspect, placement.fov)
+  camera.fov =
+    placement.phoneFit && aspect < 0.8
+      ? (Math.atan(placement.phoneFit / aspect) * 360) / Math.PI
+      : roomCameraFovForAspect(aspect, placement.fov)
   camera.position.set(...placement.position)
   camera.updateProjectionMatrix()
   if (!controls) return

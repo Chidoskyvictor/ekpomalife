@@ -84,7 +84,7 @@ export function PlaceSheet({
   }, [radioOpen])
 
   return (
-    <section ref={sheetRef} className={`${styles.sheet} ${tone === 'night' ? styles.night : ''}`} aria-label={title}>
+    <section ref={sheetRef} data-place-sheet className={`${styles.sheet} ${tone === 'night' ? styles.night : ''}`} aria-label={title}>
       <button type="button" className={styles.handle} onClick={toggle} aria-label={expanded ? 'Show less' : 'Show more'}>
         <span />
       </button>

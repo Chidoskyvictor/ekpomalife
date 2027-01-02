@@ -19,7 +19,12 @@ export function SchoolCard() {
   const placeId = state?.locationId ?? ''
   const atSchool = SCHOOL_PLACES.has(placeId)
   const { school, now, refresh } = useSchool(!isGuest && atSchool)
-  const [small, setSmall] = useState(false)
+  const [shrunk, setShrunk] = useState(false)
+  // The ICT opens with the pill, so the 3D hall and its view button stay clear on small phones
+  const [openAtIct, setOpenAtIct] = useState(false)
+  const atIct = placeId === EXAM_PLACE
+  const small = atIct ? !openAtIct : shrunk
+  const setSmall = (next: boolean) => (atIct ? setOpenAtIct(!next) : setShrunk(next))
   const [portal, setPortal] = useState(false)
   const [, setTick] = useState(0)
 

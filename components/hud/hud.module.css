@@ -34,7 +34,7 @@
   padding:
     0
     max(8px, env(safe-area-inset-right))
-    max(12px, env(safe-area-inset-bottom))
+    max(var(--nav-bottom), env(safe-area-inset-bottom))
     max(8px, env(safe-area-inset-left));
 }
 
@@ -54,7 +54,6 @@
 }
 
 @media (max-width: 639px) {
-
   .bottomRow {
     grid-template-columns: 1fr;
   }

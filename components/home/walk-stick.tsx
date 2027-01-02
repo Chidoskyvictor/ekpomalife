@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import styles from './walk-stick.module.css'
 
 /** Shared with the street scene's player: -1..1 each way, screen directions (z up the screen is -1). */
@@ -8,8 +8,8 @@ export const walkStick = { x: 0, z: 0 }
 
 const RADIUS = 44
 
-/** A thumb joystick for walking outside: drag the knob, let go to stop. */
-export function WalkStick() {
+/** A thumb joystick for walking: drag the knob, let go to stop. `bottom` (px) lifts it above a sheet. */
+export function WalkStick({ bottom }: { bottom?: number } = {}) {
   const base = useRef<HTMLDivElement>(null)
   const [knob, setKnob] = useState<[number, number]>([0, 0])
   const id = useRef<number | null>(null)
@@ -29,6 +29,14 @@ export function WalkStick() {
     walkStick.x = dx / RADIUS
     walkStick.z = dy / RADIUS
   }
+  // Taken away mid-drag (a sheet opened, the view changed): don't keep walking
+  useEffect(
+    () => () => {
+      walkStick.x = 0
+      walkStick.z = 0
+    },
+    [],
+  )
   const release = () => {
     id.current = null
     setKnob([0, 0])
@@ -40,6 +48,7 @@ export function WalkStick() {
     <div
       ref={base}
       className={styles.base}
+      style={bottom === undefined ? undefined : { bottom }}
       role="application"
       aria-label="Walk: drag to move"
       onPointerDown={(e) => {

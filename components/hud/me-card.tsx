@@ -1,12 +1,10 @@
 'use client'
 
 import {
-  criticalNeed,
   NEED_META,
   needsFor,
   needTone,
   needValue,
-  wellbeingScore,
   type NeedId,
 } from '@/lib/game/needs'
 import type { GameState } from '@/lib/game/types'
@@ -15,115 +13,99 @@ import dynamic from 'next/dynamic'
 // 3D face (three.js) loads after the page, so it isn't in every page's first JS
 const AvatarPortrait = dynamic(() => import('./avatar-portrait').then((m) => m.AvatarPortrait), { ssr: false })
 import { hapticTap } from './haptic'
-import hudStyles from './life-hud.module.css'
 import styles from './me-card.module.css'
 
-const TONE = {
-  good: '#22c55e',
-  warn: '#f59e0b',
-  bad: '#ef4444',
-} as const
-
-/** Sims-style needs, two rows of three. */
-const NEEDS_GRID: NeedId[] = ['hunger', 'energy', 'fun', 'social', 'hygiene', 'study']
+/** The ring's pieces, clockwise from the top: each need keeps its own colour and turns red when it's critical. */
+const NEED_COLOR = {
+  hunger: '#f97316',
+  energy: '#eab308',
+  fun: '#ec4899',
+  social: '#2f7df0',
+  hygiene: '#14b8a6',
+  study: '#8b5cf6',
+} satisfies Partial<Record<NeedId, string>>
+const RING_NEEDS = Object.keys(NEED_COLOR) as (keyof typeof NEED_COLOR)[]
+/** The emoji on the avatar stands alone, so each one has to say the need without a word beside it */
+const NEED_SIGN: Record<keyof typeof NEED_COLOR, string> = {
+  hunger: '🍲',
+  energy: '😴',
+  fun: '🎉',
+  social: '🤝',
+  hygiene: '🧼',
+  study: '📚',
+}
+/** Degrees left open between two pieces */
+const GAP = 11
 
 /**
- * Bottom-left HUD card: the player's avatar + their needs. Tap → profile.
- * Phones show the avatar and a pill with the need that wants attention most
- * ("Hunger 0% · +2 low"); tapping that pill opens the Needs tab.
- * Wider screens show all six bars. `raised` lifts it above a place sheet (club…).
+ * The player's avatar at the left end of the bottom bar (play-nav.tsx keeps that space free), on every
+ * screen size. Its ring is broken into one piece per need, each filled as far as that need is.
+ * When a need wants attention, its emoji sits on the lower edge (amber, red when critical) and a tap opens
+ * the Needs tab; otherwise a tap opens the profile.
  */
 export function MeCard({
   state,
   onOpen,
   onNeeds,
-  raised = false,
 }: {
   state: GameState
   onOpen: () => void
   /** Opens the profile on its Needs tab. */
   onNeeds: () => void
-  raised?: boolean
 }) {
-  const well = wellbeingScore(state)
-  const tone = needTone(well)
-  const critical = criticalNeed(state)
   const initial = (state.characterName.trim()[0] || state.username[0] || 'E').toUpperCase()
-  const values = needsFor(state, NEEDS_GRID).map((id) => ({ id, value: Math.max(0, Math.min(100, Math.round(needValue(state, id)))) }))
-  const sorted = [...values].sort((a, b) => a.value - b.value)
-  const lowest = sorted[0]!
-  // Other needs that also want attention (below "good")
-  const alsoLow = sorted.slice(1).filter((n) => needTone(n.value) !== 'good').length
+  const values = needsFor(state, RING_NEEDS).map((id) => ({ id, value: Math.max(0, Math.min(100, Math.round(needValue(state, id)))) }))
+  const lowest = values.reduce((a, b) => (b.value < a.value ? b : a))
+  const tone = needTone(lowest.value)
+  const attention = tone !== 'good'
+  const piece = 360 / values.length
+  const arc = piece - GAP
 
   return (
-    <div className={`${styles.meDock} ${styles.meRow} ${raised ? styles.meDockRaised : ''}`}>
-      <button
-        type="button"
-        className={hudStyles.meCard}
-        onClick={() => {
-          hapticTap()
-          onOpen()
-        }}
-        aria-label="Open your profile"
-      >
-        <span
-          className={hudStyles.avatarWrap}
-          style={{
-            ['--well' as string]: well,
-            ['--ring-tone' as string]: TONE[tone],
-          }}
-        >
-          <span className={styles.ring} aria-hidden="true" />
-          <span className={styles.ringInner}>
-            <AvatarPortrait
-              appearance={state.appearance}
-              fallbackColor={state.avatarColor}
-              initial={initial}
-              className={styles.avatarFace}
-            />
-          </span>
-          {critical ? (
-            <span className={styles.critBadge}>
-              <img src={NEED_META[critical].emoji} alt={`${NEED_META[critical].label} is critical`} width={14} height={14} />
-            </span>
-          ) : null}
-        </span>
-
-        <span className={hudStyles.needsPanel} aria-label="Needs" data-coach="needs">
-          {values.map(({ id, value }) => (
-            <span key={id} className={styles.needCell} data-tone={needTone(value)} title={`${NEED_META[id].label} ${value}%`}>
-              <img src={NEED_META[id].emoji} alt="" width={16} height={16} className={styles.needIcon} />
-              <span className={styles.needTrack} aria-label={`${NEED_META[id].label} ${value}%`}>
-                <span className={styles.needFill} style={{ width: `${Math.max(value, 4)}%`, background: TONE[needTone(value)] }} />
-              </span>
-            </span>
+    <button
+      type="button"
+      className={styles.meButton}
+      data-coach="needs"
+      onClick={() => {
+        hapticTap()
+        if (attention) onNeeds()
+        else onOpen()
+      }}
+      aria-label={`Open your ${attention ? 'needs' : 'profile'}. ${values.map((n) => `${NEED_META[n.id].label} ${n.value}%`).join(', ')}`}
+    >
+      <span className={styles.avatar}>
+        <svg className={styles.ring} viewBox="0 0 44 44" aria-hidden="true">
+          {values.map(({ id, value }, i) => (
+            <g key={id} transform={`rotate(${i * piece - 90 + GAP / 2} 22 22)`}>
+              <circle className={styles.ringTrack} cx="22" cy="22" r="20" pathLength={360} strokeDasharray={`${arc} 360`} />
+              {value > 0 ? (
+                <circle
+                  className={styles.ringFill}
+                  cx="22"
+                  cy="22"
+                  r="20"
+                  pathLength={360}
+                  strokeDasharray={`${(arc * Math.max(value, 8)) / 100} 360`}
+                  stroke={needTone(value) === 'bad' ? '#ef4444' : NEED_COLOR[id]}
+                />
+              ) : null}
+            </g>
           ))}
+        </svg>
+        <span className={styles.ringInner}>
+          <AvatarPortrait
+            appearance={state.appearance}
+            fallbackColor={state.avatarColor}
+            initial={initial}
+            className={styles.avatarFace}
+          />
         </span>
-      </button>
-
-      {/* Phones: only the need that matters most right now; tap → Needs */}
-      <button
-        type="button"
-        className={styles.needChip}
-        data-tone={needTone(lowest.value)}
-        data-coach="needs"
-        onClick={() => {
-          hapticTap()
-          onNeeds()
-        }}
-        aria-label={`${NEED_META[lowest.id].label} ${lowest.value}%${
-          alsoLow ? `, ${alsoLow} more ${alsoLow === 1 ? 'need' : 'needs'} low` : ''
-        }. Open needs`}
-      >
-        <img src={NEED_META[lowest.id].emoji} alt="" width={16} height={16} className={styles.needIcon} />
-        <span className={styles.needName}>{NEED_META[lowest.id].label}</span>
-        <strong style={{ color: TONE[needTone(lowest.value)] }}>{lowest.value}%</strong>
-        {alsoLow ? (
-          <span className={styles.needMore} aria-hidden="true">
-            +{alsoLow} low
+        {attention ? (
+          <span key={lowest.id} className={styles.sign} data-tone={tone}>
+            {NEED_SIGN[lowest.id]}
           </span>
         ) : null}
-      </button>
-    </div>
+      </span>
+    </button>
   )
 }

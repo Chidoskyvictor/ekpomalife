@@ -36,7 +36,7 @@
   pointer-events: auto;
   position: absolute;
   left: 50%;
-  bottom: calc(88px + env(safe-area-inset-bottom));
+  bottom: calc(var(--nav-space) + env(safe-area-inset-bottom));
   z-index: calc(var(--z-hud) + 3);
   display: flex;
   width: min(560px, calc(100% - 16px));
@@ -58,7 +58,7 @@
 
 @media (max-width: 639px) {
   .card {
-    bottom: calc(76px + env(safe-area-inset-bottom));
+    bottom: calc(var(--nav-space) + env(safe-area-inset-bottom));
   }
 }
 

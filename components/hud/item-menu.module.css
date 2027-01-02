@@ -13,7 +13,7 @@
   --w: min(720px, calc(100% - 432px));
   position: absolute;
   left: max(calc(50% - var(--w) / 2), 416px);
-  bottom: calc(88px + env(safe-area-inset-bottom));
+  bottom: calc(var(--nav-space) + env(safe-area-inset-bottom));
   display: flex;
   width: var(--w);
   max-height: min(60dvh, 560px);
@@ -104,7 +104,7 @@
   .card {
     --w: min(720px, calc(100% - 32px));
     left: calc(50% - var(--w) / 2);
-    bottom: calc(88px + 80px + env(safe-area-inset-bottom));
+    bottom: calc(var(--nav-space) + 80px + env(safe-area-inset-bottom));
     max-height: min(50dvh, 520px);
   }
 }
@@ -113,7 +113,7 @@
   .card {
     --w: calc(100% - 16px);
     left: 8px;
-    bottom: calc(76px + env(safe-area-inset-bottom));
+    bottom: calc(var(--nav-space) + env(safe-area-inset-bottom));
     max-height: 45dvh;
     border-radius: var(--r-lg);
   }
@@ -154,5 +154,5 @@
   justify-content: center;
 }
 .card.bare {
-  bottom: calc(104px + env(safe-area-inset-bottom));
+  bottom: calc(var(--nav-space) + 16px + env(safe-area-inset-bottom));
 }

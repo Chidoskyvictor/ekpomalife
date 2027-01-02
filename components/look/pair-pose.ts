@@ -1,4 +1,4 @@
-import { Quaternion, Vector3, type Object3D } from 'three'
+import { Quaternion, Vector3, type Matrix4, type Object3D } from 'three'
 
 /*
  * Paired affectionate poses (hug, kiss, cuddle, hold hands, slow dance), posed procedurally on the
@@ -171,6 +171,43 @@ export function applyPairPose(bones: PairBones, pose: PairPose, frame: Quaternio
     aimBone(bones.upperR, bones.lowerR, dirOf(frame, aim.r.upper), w)
     aimBone(bones.lowerR, bones.handR, dirOf(frame, aim.r.lower), w)
   }
+}
+
+const shoulder = new Vector3()
+const elbow = new Vector3()
+const along = new Vector3()
+
+/** Bend an arm so its wrist reaches `wrist` (world), elbow falling toward `pole` (world direction). */
+function reachArm(upper: Object3D, lower: Object3D, hand: Object3D, wrist: Vector3, pole: Vector3, w: number) {
+  hand.updateWorldMatrix(true, false)
+  shoulder.setFromMatrixPosition(upper.matrixWorld)
+  const a = shoulder.distanceTo(tmpA.setFromMatrixPosition(lower.matrixWorld))
+  const b = tmpA.distanceTo(tmpB.setFromMatrixPosition(hand.matrixWorld))
+  along.copy(wrist).sub(shoulder)
+  const d = Math.min(a + b - 0.005, Math.max(0.05, along.length()))
+  along.normalize()
+  const x = (a * a - b * b + d * d) / (2 * d)
+  const side = pole.clone().addScaledVector(along, -pole.dot(along)).normalize()
+  elbow.copy(shoulder).addScaledVector(along, x).addScaledVector(side, Math.sqrt(Math.max(0, a * a - x * x)))
+  aimBone(upper, lower, elbow.clone().sub(shoulder).normalize(), w)
+  lower.updateWorldMatrix(true, false)
+  aimBone(lower, hand, wrist.clone().sub(tmpA.setFromMatrixPosition(lower.matrixWorld)).normalize(), w)
+}
+
+/** Where the wrists rest at a computer, in the figure's own space (x = its left, y up, z forward; metres from its feet). */
+export const EXAM_WRISTS = { l: [0.12, 1.1, 0.27] as Dir, r: [-0.16, 1.1, 0.27] as Dir }
+
+/**
+ * Sitting an exam, on top of the sit clip: left hand resting on the keys, right hand on the mouse, eyes on the
+ * screen, all still. `click` = 0..1 while the right hand clicks. `origin` = the figure's own frame in the world.
+ */
+export function applyExamPose(bones: PairBones, origin: Matrix4, frame: Quaternion, w: number, click: number) {
+  if (w <= 0.001) return
+  if (bones.head) rotateWorld(bones.head, wq.setFromAxisAngle(tmpA.set(1, 0, 0).applyQuaternion(frame).clone(), (8 * Math.PI) / 180).clone(), w)
+  const at = (d: Dir, dy = 0, dz = 0) => new Vector3(d[0], d[1] + dy, d[2] + dz).applyMatrix4(origin)
+  const pole = (x: number) => new Vector3(x, -1, -0.15).normalize().applyQuaternion(frame)
+  reachArm(bones.upperL, bones.lowerL, bones.handL, at(EXAM_WRISTS.l), pole(0.45), w)
+  reachArm(bones.upperR, bones.lowerR, bones.handR, at(EXAM_WRISTS.r, -click * 0.012, click * 0.012), pole(-0.45), w)
 }
 
 /**

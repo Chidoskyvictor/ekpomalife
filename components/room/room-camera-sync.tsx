@@ -37,11 +37,11 @@ function buyFraming(width: number, height: number) {
 }
 
 /** `scale` pulls the camera back for bigger homes. */
-export function RoomCameraSync({ scale = 1, view = 'corner', turn = 0, topDown = false }: { scale?: number; view?: RoomView; turn?: number; topDown?: boolean }) {
+export function RoomCameraSync({ scale = 1, phoneFit, view = 'corner', turn = 0, topDown = false }: { scale?: number; phoneFit?: number; view?: RoomView; turn?: number; topDown?: boolean }) {
   const controlsRef = useRef<OrbitControlsImpl>(null)
   const camera = useThree((state) => state.camera)
   const size = useThree((state) => state.size)
-  const placement = useMemo(() => scaledRoomCamera(scale, view), [scale, view])
+  const placement = useMemo(() => ({ ...scaledRoomCamera(scale, view), phoneFit }), [scale, view, phoneFit])
   // Keep the camera on the open side of the house
   const limits = roomCameraTurnLimits(placement, view)
 

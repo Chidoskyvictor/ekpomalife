@@ -25,19 +25,19 @@
 
 .cashAmount {
   font-weight: 800;
-  color: #0a0a0a;
+  color: var(--ink);
   opacity: 1;
 }
 
 .cashShimmer {
   /* Light sweep, but digits stay readable — not a ghost wash. */
-  --text-shimmer-highlight: #0a0a0a;
-  --text-shimmer-base: color-mix(in oklab, #0a0a0a 72%, #a1a1aa);
+  --text-shimmer-highlight: var(--ink);
+  --text-shimmer-base: color-mix(in oklab, var(--ink) 72%, #a1a1aa);
   font-variant-numeric: tabular-nums;
   font-feature-settings: 'tnum' 1;
   font-weight: 800;
   font-size: inherit;
-  color: #0a0a0a;
+  color: var(--ink);
   min-width: 4.5rem;
   letter-spacing: -0.02em;
 }

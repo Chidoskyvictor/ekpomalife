@@ -4,6 +4,7 @@ import { pool } from '../db.js'
 import { applyCash } from './game-state.js'
 import { liveSpaceMoneyBlock } from './spaces-money.js'
 import { PAIR_POSES } from './bae-rules.js'
+import { readExamPaper } from './exam-paper.js'
 
 /*
  * Live crowd in a club. Every player inside is in a crowd group (venue_visits.group_no,
@@ -32,7 +33,7 @@ type PlayerInfo = {
   work?: 'decorator' | 'cleaner' | 'cook'
 }
 
-type PlayerState = { x: number; y: number; z: number; h: number; pose: LivePose; moving: boolean; horn?: number; hazard?: boolean }
+type PlayerState = { x: number; y: number; z: number; h: number; pose: LivePose; moving: boolean; horn?: number; hazard?: boolean; paper?: string }
 
 type Member = {
   socket: WebSocket
@@ -133,7 +134,8 @@ function readState(raw: Record<string, unknown>, reach = 30): PlayerState | null
   const clamp = (v: number) => Math.max(-reach, Math.min(reach, v))
   const y = Math.max(-1, Math.min(3, num(raw.y) ?? 0))
   const horn = num(raw.horn)
-  return { x: clamp(x), y, z: clamp(z), h, pose, moving: raw.moving === true, ...(horn != null ? { horn: Math.max(0, Math.min(1_000_000, Math.floor(horn))) } : {}), ...(raw.hazard === true ? { hazard: true } : {}) }
+  const paper = readExamPaper(raw.paper)
+  return { x: clamp(x), y, z: clamp(z), h, pose, moving: raw.moving === true, ...(horn != null ? { horn: Math.max(0, Math.min(1_000_000, Math.floor(horn))) } : {}), ...(raw.hazard === true ? { hazard: true } : {}), ...(paper ? { paper } : {}) }
 }
 
 /** The one room for the town map: drivers' cars. */

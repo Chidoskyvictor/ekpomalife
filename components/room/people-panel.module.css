@@ -2,7 +2,7 @@
 .bar {
   position: absolute;
   inset-inline: 8px;
-  bottom: calc(86px + env(safe-area-inset-bottom));
+  bottom: calc(var(--nav-space) + env(safe-area-inset-bottom));
   z-index: 35;
   display: flex;
   gap: 6px;

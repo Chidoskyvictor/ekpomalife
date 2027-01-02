@@ -3,7 +3,7 @@
   pointer-events: none;
   position: absolute;
   right: max(16px, env(safe-area-inset-right));
-  bottom: calc(88px + env(safe-area-inset-bottom));
+  bottom: calc(var(--nav-space) + env(safe-area-inset-bottom));
   z-index: calc(var(--z-hud) + 2);
   display: flex;
   flex-direction: column;
@@ -13,7 +13,7 @@
 
 @media (max-width: 639px) {
   .corner {
-    bottom: calc(80px + env(safe-area-inset-bottom));
+    bottom: calc(var(--nav-space) + env(safe-area-inset-bottom));
   }
 }
 
@@ -26,7 +26,7 @@
   padding: 0 16px;
   border: 1px solid rgba(255, 255, 255, 0.6);
   border-radius: var(--r-pill);
-  background: rgba(255, 255, 255, 0.86);
+  background: rgb(var(--glass-rgb) / 0.92);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
   color: var(--ink);
   font: inherit;

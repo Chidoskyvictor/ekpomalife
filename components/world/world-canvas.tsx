@@ -240,7 +240,9 @@ export function WorldCanvas() {
   const night = false
   const trip = useTrip()
   // A ride's road view, or your own car's street view, covers the map
-  const driving = Boolean(trip?.drive && !trip.done) || Boolean(useDrive())
+  // Always call the hook: skipping it while a trip is driving changed the hook order and crashed the map on arrival
+  const drive = useDrive()
+  const driving = Boolean(trip?.drive && !trip.done) || Boolean(drive)
   const phoneOpen = usePhoneOpenFlag()
   const { targetPercent, assetsDone, onProgress } = useMapLoadProgress()
   // A trip to a campus place waits for the map to finish loading

@@ -3,7 +3,7 @@
 import { ContextRestore } from '@/components/three/context-restore'
 import { useGLTF } from '@react-three/drei'
 import { Canvas, useThree } from '@react-three/fiber'
-import { Suspense, useEffect, useLayoutEffect, useMemo, type ReactNode } from 'react'
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
 import { ACESFilmicToneMapping, Box3, PCFSoftShadowMap, SRGBColorSpace, Vector3, type Material, type Mesh, type Object3D } from 'three'
 import { applyGlbTextureAnisotropy } from '@/components/world/glb-textures'
 import { shadeOf } from '@/lib/game/house-paint'
@@ -14,9 +14,11 @@ import type { Appearance } from '@/lib/game/look'
 import { paintOf, releasePaint } from '@/lib/game/paint-material'
 import type { SpotKey } from '@/lib/game/room-layouts'
 import { scaledRoomCamera } from '@/lib/game/room-camera'
-import type { RoomLayout } from '@/lib/game/room-layouts'
+import type { Rect, RoomLayout } from '@/lib/game/room-layouts'
 import { StreetScene, type StreetProps } from '@/components/home/street-scene'
 import { RoomCameraSync } from './room-camera-sync'
+import { DeskCamera } from './desk-camera'
+import { PersonCamera, type PersonView } from './person-camera'
 import { CharacterFigure } from '@/components/look/character-figure'
 import { RoomLights } from './room-lights'
 import { RoomPlayer, type PlayerMove, type RoomPlayerControl } from './room-player'
@@ -49,6 +51,12 @@ type PlayerProps = {
   control?: RoomPlayerControl
   /** Start the character here (e.g. just inside the door when coming in from the street). */
   spawn?: [number, number]
+  /** Third or first person instead of the usual raised camera (rooms that offer the view button). */
+  person?: { view: PersonView; bounds: Rect; stick: { x: number; z: number } } | null
+  /** Seated at an ICT computer: the camera leans in to its monitor (wins over every other view). */
+  desk?: { x: number; z: number } | null
+  /** A full-screen page covers the room: draw only 10 frames a second (saves battery; you stay live for others). */
+  covered?: boolean
 }
 
 type CanvasProps = PlayerProps & {
@@ -129,7 +137,7 @@ const MIDDAY = () => 12 * 60
 /** Warm cream for walls nobody has painted yet. */
 const DEFAULT_WALL = '#ecd9bb'
 
-function HomeModel({ gfx, layout, paint, decor, clock = MIDDAY, effects, onPlayerMove, appearance, host, onFurniture, onSelf, control, spawn, furnishing }: PlayerProps & { gfx: GfxSettings }) {
+function HomeModel({ gfx, layout, paint, decor, clock = MIDDAY, effects, onPlayerMove, appearance, host, onFurniture, onSelf, control, spawn, furnishing, person, desk }: PlayerProps & { gfx: GfxSettings }) {
   const gl = useThree((state) => state.gl)
   const { scene } = useGLTF(layout.glb)
   useLayoutEffect(() => {
@@ -145,6 +153,23 @@ function HomeModel({ gfx, layout, paint, decor, clock = MIDDAY, effects, onPlaye
   }, [scene])
   usePaintedWalls(prepared, paint ?? DEFAULT_WALL)
   useHomeSurfaces(prepared, decor, gfx)
+
+  // Ceiling and near walls (Shell*) close the room in only when you look from inside it
+  const close = Boolean(person || desk)
+  useLayoutEffect(() => {
+    prepared.traverse((object) => {
+      if (object.name.startsWith('Shell')) object.visible = close
+    })
+  }, [prepared, close])
+  const lastMove = useRef<PlayerMove | null>(null)
+  const yaw = useRef<number | null>(null)
+  const moved = useCallback(
+    (move: PlayerMove) => {
+      lastMove.current = move
+      onPlayerMove?.(move)
+    },
+    [onPlayerMove],
+  )
 
   return (
     <>
@@ -163,9 +188,13 @@ function HomeModel({ gfx, layout, paint, decor, clock = MIDDAY, effects, onPlaye
           onFurniture={onFurniture}
           onSelf={onSelf}
           control={control}
-          onMove={onPlayerMove}
+          onMove={moved}
           spawn={spawn}
+          stick={person?.stick}
+          viewYaw={yaw}
+          hideBody={person?.view === 'first' || Boolean(desk)}
         />
+        {desk ? <DeskCamera desk={desk} offset={prepared.position} /> : person ? <PersonCamera view={person.view} bounds={person.bounds} offset={prepared.position} move={lastMove} yaw={yaw} /> : null}
         {host ? (
           // The host waits inside, facing the visitor
           <group position={layout.host.position} rotation={[0, layout.host.rotation, 0]}>
@@ -194,6 +223,15 @@ function SceneReady({ onReady }: { onReady?: () => void }) {
   return null
 }
 
+function SlowFrames() {
+  const invalidate = useThree((state) => state.invalidate)
+  useEffect(() => {
+    const id = window.setInterval(() => invalidate(), 100)
+    return () => window.clearInterval(id)
+  }, [invalidate])
+  return null
+}
+
 /**
  * Your home (single room, self-con or one bedroom) with your character in it, or the street
  * outside it. Only one is mounted at a time: the one you leave is torn down (its street
@@ -207,6 +245,7 @@ export function HomeCanvas({ street, onReady, visit = 0, ...props }: CanvasProps
 
   return (
     <Canvas
+      frameloop={props.covered ? 'demand' : 'always'}
       // The tier decides MSAA (fixed at context creation), so a change remounts the canvas
       key={tier}
       dpr={gfx.dpr}
@@ -227,11 +266,12 @@ export function HomeCanvas({ street, onReady, visit = 0, ...props }: CanvasProps
       }}
     >
       <ContextRestore />
+      {props.covered ? <SlowFrames /> : null}
       <Suspense fallback={null}>
         {street ? <StreetScene key={`street-${visit}`} {...street} /> : <HomeModel key={`${props.layout.id}-${visit}`} gfx={gfx} {...props} />}
         <SceneReady key={`ready-${street ? 'street' : props.layout.id}-${visit}`} onReady={onReady} />
       </Suspense>
-      {street ? null : <RoomCameraSync scale={props.layout.cameraScale} view={props.layout.view} turn={turn} topDown={buying} />}
+      {street || props.person || props.desk ? null : <RoomCameraSync scale={props.layout.cameraScale} phoneFit={props.layout.phoneFit} view={props.layout.view} turn={turn} topDown={buying} />}
     </Canvas>
   )
 }

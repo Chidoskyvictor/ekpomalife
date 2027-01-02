@@ -103,6 +103,18 @@
   --dur-pop: 260ms;
   --dur-sheet: 320ms;
   --dur-enter: 420ms;
+  /* Space the bottom bar takes (bar + gaps), before the safe area: sheets and cards sit this far up */
+  --nav-space: 68px;
+  /* Bottom bar: white by day, navy in dark mode */
+  --nav-bg: #ffffff;
+  --nav-bottom: 12px;
+  --nav-line: #dfe3ea;
+  --nav-edge: #b9c2d0;
+  --nav-active-edge: #c8921a;
+  --nav-ink: #111111;
+  --nav-muted: #5b6472;
+  --nav-active: #ffc23a;
+  --nav-on-active: #13203a;
   --z-hud: 30;
   --z-drawer: 60;
   --z-modal: 80;
@@ -121,6 +133,11 @@
    Text on --paper: ink 16:1, ink-2 7:1, ink-3 5:1 (all >= 4.5:1). */
 :root[data-theme='dark'] {
   color-scheme: dark;
+  --nav-bg: #13203a;
+  --nav-line: #2a4170;
+  --nav-edge: #35528c;
+  --nav-ink: #f5f1e8;
+  --nav-muted: #a9b6cc;
   --background: oklch(0.17 0.01 260);
   --foreground: oklch(0.95 0.005 260);
   --card: oklch(0.22 0.008 260);
@@ -268,4 +285,11 @@ html[data-low-perf] *::before,
 html[data-low-perf] *::after {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
+}
+
+@media (max-width: 639px) {
+  :root {
+    --nav-bottom: 10px;
+    --nav-space: 62px;
+  }
 }

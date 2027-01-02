@@ -1,10 +1,10 @@
 'use client'
 
 import { actionSeconds } from '@/lib/game/action-seconds'
-import { BookOpen, Car, KeyRound, Map as MapIcon, Mic, Users, UtensilsCrossed } from 'lucide-react'
+import { BookOpen, Car, KeyRound, Map as MapIcon, Mic, SkipForward, Users, UtensilsCrossed } from 'lucide-react'
 import dynamic from 'next/dynamic'
 import { useRouter } from 'next/navigation'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Object3D } from 'three'
 import { BuildingPanel, type BuildingActionRunner } from '@/components/buildings/building-panel'
 import { ClubPeers } from '@/components/club/club-peers'
@@ -46,6 +46,16 @@ import { ClassSigns } from './class-signs'
 import { StagePanel, StageScreen, goLiveHere, useStageSpace } from './stage-spaces'
 import { StageAudio, type StageJoin } from './stage-audio'
 import { joinSpace } from '@/lib/game/spaces-api'
+import { WalkStick, walkStick } from '@/components/home/walk-stick'
+import { IctClock, IctQueue } from '@/components/ict/ict-scene'
+import { DeskVoice } from '@/components/ict/desk-voice'
+import { nearbyVoice } from '@/components/hud/nearby-voice-store'
+import { voiceVolume } from '@/lib/game/voice-range'
+import { IctScreens } from '@/components/ict/ict-screens'
+import { DeskHands } from '@/components/ict/desk-hands'
+import { DEFAULT_APPEARANCE, normalizeAppearance } from '@/lib/game/look'
+import { LobbyCard, useAboveSheet, useLobbyQueue, ViewButton, type RoomViewMode } from '@/components/ict/ict-ui'
+import { ICT_CAMERA_BOUNDS, ICT_DESKS, ICT_DOOR_SPOT, ICT_FREE_SEATS, ICT_NPCS, ICT_OPEN, ICT_WAITING, LOBBY_SEATS, besideEachOther, ictSeatAt, queueStatus } from '@/lib/game/ict-hall'
 
 const HomeCanvas = dynamic(() => import('@/components/room/home-canvas').then((m) => m.HomeCanvas), {
   ssr: false,
@@ -56,6 +66,15 @@ const HomeCanvas = dynamic(() => import('@/components/room/home-canvas').then((m
 const SIT_SECONDS = 45
 /** Activities that seat you while they run (game minutes ÷ 10 = real seconds × 6). */
 const SEATED = new Set(['attend-lecture', 'evening-tutorial'])
+/** Done sitting at a computer in the ICT. */
+const AT_COMPUTER = new Set(['write-exam', 'study'])
+
+/** Sitting at an ICT computer (not just standing by it). */
+const atComputerSeat = (x: number, z: number) => ictSeatAt(x, z) !== null
+
+/** Seated until you stand up (each paper has its own clock). */
+const CBT_SIT = { emoji: '🖥️', title: 'At the computer', seconds: 3600 }
+const CbtExam = dynamic(() => import('@/components/ict/cbt-exam').then((m) => m.CbtExam), { ssr: false })
 
 type Space = { name: string; paint?: string; layout: RoomLayout; seats: HallSeat[]; icon: string; office: boolean }
 
@@ -68,6 +87,7 @@ function spaceFor(id: string): Space | null {
   const food = office?.layout === 'food' ? FOOD_PLACES[id] : undefined
   if (food) return { name: food.name, layout: food.layout, seats: food.seats, icon: food.icon, office: true }
   if (office?.layout === 'autos') return { name: office.name, layout: AUTOS, seats: [], icon: '🚗', office: true }
+  if (office?.layout === 'ict') return { name: office.name, layout: ICT_OPEN, seats: ICT_FREE_SEATS, icon: '💻', office: true }
   if (office?.layout === 'church') return { name: office.name, layout: CHURCH, seats: CHURCH_SEATS.filter((s) => !NPC_PEWS.has(s.id)), icon: '⛪', office: true }
   if (office) return { name: office.name, paint: office.color ?? undefined, layout: office.layout === 'innovation-hub' ? INNOVATION_HUB : OFFICE, seats: office.layout === 'innovation-hub' ? HUB_HALL_SEATS : [], icon: '🏛️', office: true }
   return null
@@ -84,12 +104,12 @@ export function HallScreen({ hallId }: { hallId: string }) {
   const building = BUILDINGS[hallId] ?? null
   const runAction = useRef<BuildingActionRunner | null>(null)
   const hall = spaceFor(hallId)
-  const seats = hall?.seats ?? []
   const control = useMemo<RoomPlayerControl>(() => ({}), [])
   const [expanded, setExpanded] = useState(true)
   const [peopleOpen, setPeopleOpen] = useState(false)
   // Innovation Hub: the desk whose task is open (after walking up to its NPC)
   const isHub = hallId === 'innovation-hub'
+  const isIct = officeFor(hallId)?.layout === 'ict'
   const isChurch = officeFor(hallId)?.layout === 'church'
   // Magmus Autos: cars on the bays, Showroom / My garage on the bar
   const isAutos = officeFor(hallId)?.layout === 'autos'
@@ -115,11 +135,61 @@ export function HallScreen({ hallId }: { hallId: string }) {
   const presence = usePlacePresence(hallId)
   const { view, inside, live } = presence
   const social = usePlaceSocial(hallId, live)
+  // ICT: wait in the lobby until you're called in (or skip), then walk into the hall
+  const queue = useLobbyQueue(isIct && inside && Boolean(view?.venue.open))
+  const waiting = isIct && !queue.admitted
+  const seats = waiting ? LOBBY_SEATS : (hall?.seats ?? [])
+  const [viewMode, setViewMode] = useState<RoomViewMode>('iso')
+  const rootRef = useRef<HTMLDivElement>(null)
+  // The computer you're sitting at: the camera leans in and its screen comes alive
+  const [desk, setDesk] = useState<(typeof ICT_DESKS)[number] | null>(null)
+  const [fullView, setFullView] = useState(false)
+  const myLook = useMemo(() => normalizeAppearance(state?.appearance ?? DEFAULT_APPEARANCE), [state?.appearance])
+  // Turned to look at the people beside you
+  const [lookingAround, setLookingAround] = useState(false)
+  // Computers other players are sitting at, by seat id (positions arrive without re-rendering, so look every moment)
+  const [taken, setTaken] = useState('')
+  // …and the question each of them is on
+  const [papers, setPapers] = useState('')
+  const myPaper = useRef<string | undefined>(undefined)
+  const sharePaper = useCallback((paper: string) => void (myPaper.current = paper), [])
+  useEffect(() => {
+    if (!isIct) return
+    const peers = live.peers
+    const look = () => {
+      const seated = [...peers.current.values()].flatMap((p) => {
+        const seat = p.state?.pose === 'sit' ? ictSeatAt(p.state.x, p.state.z) : null
+        return seat ? { seat, paper: p.state?.paper ?? '' } : []
+      })
+      seated.sort((a, b) => a.seat.localeCompare(b.seat))
+      setTaken(seated.map((s) => s.seat).join(','))
+      setPapers(seated.map((s) => `${s.seat}=${s.paper}`).join(','))
+    }
+    look()
+    const id = window.setInterval(look, 700)
+    return () => window.clearInterval(id)
+  }, [isIct, live.peers])
+  // Voices here carry a few metres, not across the hall
+  useEffect(() => {
+    if (!isIct) return
+    const peers = live.peers
+    nearbyVoice.setHearing((id) => {
+      const at = peers.current.get(id)?.state
+      return at ? voiceVolume(Math.hypot(at.x - me.current.x, at.z - me.current.z)) : 0
+    })
+    return () => nearbyVoice.setHearing(null)
+  }, [isIct, live.peers])
+  const above = useAboveSheet(rootRef, isIct && !social.talk && !desk)
+  const person = useMemo(() => (isIct && viewMode !== 'iso' ? { view: viewMode, bounds: ICT_CAMERA_BOUNDS, stick: walkStick } : null), [isIct, viewMode])
+  useEffect(() => {
+    if (!isIct || !queue.admitted) return
+    control.use?.(ICT_DOOR_SPOT, { style: 'stand', seconds: 0.1 }, { onStart: () => {}, onDone: () => {}, onAbort: () => {} })
+  }, [isIct, queue.admitted, control])
   const { sendState } = live
   const onPlayerMove = useCallback(
     (m: PlayerMove) => {
       me.current = { x: m.x, z: m.z }
-      sendState({ x: m.x, y: m.y, z: m.z, h: m.h, pose: m.pose, moving: m.moving })
+      sendState({ x: m.x, y: m.y, z: m.z, h: m.h, pose: m.pose, moving: m.moving, ...(myPaper.current ? { paper: myPaper.current } : {}) })
     },
     [sendState],
   )
@@ -304,34 +374,61 @@ export function HallScreen({ hallId }: { hallId: string }) {
       {isChurch ? <ChurchNpcs /> : null}
       {isAutos ? <ShowroomCars onTap={(id) => openCarLot('showroom', id)} /> : null}
       {food ? <FoodNpcs npcs={food.npcs} onTap={onFoodNpc} bubbles={social.bubbles} /> : null}
+      {isIct ? (
+        <>
+          <IctClock root={root} clock={clock} />
+          <IctScreens taken={taken} papers={papers} mine={desk?.id} />
+          {desk ? (
+            <Suspense fallback={null}>
+              <DeskHands desk={desk} look={myLook} />
+            </Suspense>
+          ) : null}
+          <IctQueue ahead={queueStatus(queue.admitted ? 0 : queue.left).ahead} />
+          <FoodNpcs npcs={ICT_NPCS} atComputer names={!desk || lookingAround} steady={viewMode === 'iso' || Boolean(desk)} staffIcon="📋" onTap={(npc) => social.talkToNpc({ id: npc.id, name: npc.name, role: npc.role, line: npc.line })} bubbles={social.bubbles} />
+        </>
+      ) : null}
       {stage ? <StageScreen live={stageLive} at={stage.screen.at} size={stage.screen.size} /> : null}
       <ClubPeers
         peers={live.peers}
         roster={live.roster}
         bubbles={social.bubbles}
+        atDesk={isIct ? atComputerSeat : undefined}
+        names={!desk || lookingAround}
+        steady={isIct && (viewMode === 'iso' || Boolean(desk))}
         onTap={(peer) => social.setTalk({ kind: 'player', player: { userId: peer.userId, username: peer.username } })}
       />
       </>
     ),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- goToDesk only uses the stable control
-    [live.peers, live.roster, social, isHub, isChurch, isAutos, food, stage, stageLive, hallId],
+    [live.peers, live.roster, social, isHub, isChurch, isAutos, isIct, desk, lookingAround, taken, papers, myLook, viewMode, queue.admitted, queue.left, clock, food, stage, stageLive, hallId],
   )
 
   /** Nearest chair to you that nobody in your group is sitting on (or standing at). */
   const freeSeat = () => {
-    const taken = [...live.peers.current.values()]
+    const standing = [...live.peers.current.values()]
       .map((p) => p.state)
       .filter((s): s is NonNullable<typeof s> => Boolean(s))
-    const near = (x: number, z: number) => taken.some((t) => Math.hypot(t.x - x, t.z - z) < 0.5)
+    const near = (x: number, z: number) => standing.some((t) => Math.hypot(t.x - x, t.z - z) < 0.5)
     const { x, z } = me.current
+    // At the computers, a seat beside another player comes first: you write together
+    const others = taken ? taken.split(',') : []
+    const company = (s: HallSeat) => (others.some((id) => besideEachOther(id, s.id)) ? 0 : 1)
     return [...seats]
       .filter((s) => !near(s.x, s.z))
-      .sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0]
+      .sort((a, b) => company(a) - company(b) || Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0]
   }
 
-  const sit = (what: { emoji: string; title: string; seconds: number } = { emoji: '🪑', title: 'Seated', seconds: SIT_SECONDS }, seatId?: string) => {
+  const stoodUp = () => {
+    endActivity()
+    setDesk(null)
+    myPaper.current = undefined
+    setFullView(false)
+    setLookingAround(false)
+  }
+
+  const sit = (what: { emoji: string; title: string; seconds: number } = { emoji: '🪑', title: 'Seated', seconds: SIT_SECONDS }, seatId?: string, onSeated?: (seatId: string) => void) => {
     // A tapped chair (if nobody's on it), else the nearest free one
-    const seat = (seatId ? seats.find((s) => s.id === seatId) : undefined) ?? freeSeat()
+    const seat = (seatId && !taken.split(',').includes(seatId) ? seats.find((s) => s.id === seatId) : undefined) ?? freeSeat()
     if (!seat) {
       notifyToast(hall?.office ? 'Every seat is taken.' : 'Every seat is taken. Stand at the back for now.', false)
       return
@@ -341,13 +438,18 @@ export function HallScreen({ hallId }: { hallId: string }) {
       seatKey(seat.id),
       { style: 'sit', seconds: what.seconds },
       {
-        onStart: () =>
-          startActivity({ emoji: what.emoji, title: `${what.title} · ${seat.label ?? `row ${seat.row}`}`, seconds: what.seconds, onCancel: () => control.stop?.() }),
-        onDone: endActivity,
-        onAbort: endActivity,
+        onStart: () => {
+          startActivity({ emoji: what.emoji, title: `${what.title} · ${seat.label ?? `row ${seat.row}`}`, seconds: what.seconds, onCancel: () => control.stop?.() })
+          onSeated?.(seat.id)
+        },
+        onDone: stoodUp,
+        onAbort: stoodUp,
       },
     )
   }
+
+  /** Sit at a computer (a tapped one, else the nearest free one) and wake it up. */
+  const sitAtComputer = (seatId?: string) => sit(CBT_SIT, seatId, (id) => setDesk(ICT_DESKS.find((d) => d.id === id) ?? null))
 
   const leave = () => {
     endActivity()
@@ -361,7 +463,7 @@ export function HallScreen({ hallId }: { hallId: string }) {
   const run = (action: BuildingActionDef) => {
     setExpanded(false)
     runAction.current?.(action)
-    if (SEATED.has(action.id) && !hall.office) {
+    if (isIct ? AT_COMPUTER.has(action.id) : SEATED.has(action.id) && !hall.office) {
       const minutes = action.chips.find((c) => c.kind === 'time')
       const seconds = minutes && minutes.kind === 'time' ? actionSeconds(minutes.minutes) : SIT_SECONDS
       sit({ emoji: action.emoji, title: action.title, seconds })
@@ -373,22 +475,30 @@ export function HallScreen({ hallId }: { hallId: string }) {
     ? 'Loading…'
     : !view.venue.open
       ? `Closed · open ${view.venue.hours}`
-      : `${count.toLocaleString()} ${hall.office ? 'inside' : 'in class'} · ${view.venue.hours}`
+      : waiting
+        ? `${queueStatus(queue.left).text} · ${queue.left} s`
+        : `${count.toLocaleString()} ${hall.office ? 'inside' : 'in class'} · ${view.venue.hours}`
 
   return (
-    <div className={hall.office ? `${styles.root} ${styles.office}` : styles.root} aria-label={hall.name}>
+    <div ref={rootRef} className={hall.office && !isIct ? `${styles.root} ${styles.office}` : styles.root} aria-label={hall.name}>
       <div className={styles.stage}>
         <HomeCanvas
-          layout={hall.layout}
+          layout={waiting ? ICT_WAITING : hall.layout}
+          // The ICT always starts in the lobby, never where you last stood
+          spawn={isIct ? ICT_WAITING.start : undefined}
+          person={person}
+          desk={desk}
+          covered={fullView}
           paint={hall.paint}
           appearance={state?.appearance}
           control={control}
-          clock={hall.office ? undefined : clock}
+          clock={hall.office && !isIct ? undefined : clock}
           effects={effects}
           onFurniture={
             inside
               ? (key) => {
-                  if (key.startsWith('seat:')) sit(undefined, key.slice(5))
+                  if (key.startsWith('seat:pc-')) sitAtComputer(key.slice(5))
+                  else if (key.startsWith('seat:')) sit(undefined, key.slice(5))
                 }
               : undefined
           }
@@ -396,18 +506,26 @@ export function HallScreen({ hallId }: { hallId: string }) {
         />
       </div>
 
+      {isIct && !social.talk && !desk ? (
+        <>
+          <ViewButton view={viewMode} bottom={above.bottom} onChange={(next) => { setViewMode(next); setExpanded(false) }} />
+          {viewMode !== 'iso' && above.bottom < above.height * 0.65 ? <WalkStick bottom={above.bottom + (expanded ? 0 : 60)} /> : null}
+        </>
+      ) : null}
+      {desk ? <CbtExam full={fullView} onFull={setFullView} onLook={setLookingAround} onPaper={sharePaper} voice={<DeskVoice peers={live.peers} inline={fullView} />} onClose={() => control.stop?.()} /> : null}
       {stage && inside ? (
         <StageAudio live={stageLive} join={stageJoin} onJoin={setStageJoin} onDrop={dropStage} onSpeaking={onSpeaking} />
       ) : null}
       {social.talk ? <PlaceTalkCard social={social} placeName={hall.name} /> : null}
       {isAutos ? <CarLotSheet /> : null}
-      {social.talk || carLot ? null : (
+      {social.talk || carLot || desk ? null : (
       <PlaceSheet
         icon={hall.icon}
         title={hall.name}
         subtitle={subtitle}
         buttons={[
-          ...(inside && !isAutos
+          ...(waiting && !expanded && view?.venue.open ? [{ icon: <SkipForward size={18} />, label: 'Skip the wait', onClick: queue.skip }] : []),
+          ...(inside && !isAutos && !waiting
             ? [{ icon: <Users size={18} />, label: 'People', onClick: () => setPeopleOpen(true), badge: count > 1 ? Math.min(count, 99) : undefined }]
             : []),
           ...(stage
@@ -461,7 +579,10 @@ export function HallScreen({ hallId }: { hallId: string }) {
             <PlaceAction emoji={food?.soldOut ? '🛒' : '🍛'} title={food?.soldOut ? 'Ask at the till' : 'Order food at the counter'} price={food?.soldOut ? 'Out of stock' : 'Menu'} note={food?.orderNote} disabled={!inside} onClick={goToCounter} />
           </PlaceActions>
         ) : null}
-        {inside ? <PlaceReactions onReact={social.react} /> : null}
+        {waiting && inside ? (
+          <LobbyCard left={queue.left} closed={view?.venue.open ? null : `Opens ${view?.venue.hours.split('–')[0]?.trim() ?? 'later'}`} onSkip={queue.skip} />
+        ) : null}
+        {inside && !waiting ? <PlaceReactions onReact={social.react} /> : null}
         {isHub ? (
           <PlaceActions>
             {HUB_DESKS.map((d) => (
@@ -478,7 +599,7 @@ export function HallScreen({ hallId }: { hallId: string }) {
           </PlaceActions>
         ) : null}
         {/* Food places use the counter menu and seats instead of the old building cards (jobs still show) */}
-        {building && !isFood ? (
+        {building && !isFood && !waiting ? (
           <BuildingActionCards
             building={building}
             placeId={hallId}
@@ -496,12 +617,16 @@ export function HallScreen({ hallId }: { hallId: string }) {
                       onClick={() => sit({ emoji: '🙏', title: 'Praying', seconds: 45 })}
                     />
                   ) : null}
-                  <PlaceAction emoji="🪑" title={isChurch ? 'Sit on a pew' : 'Take a seat'} price="Free" disabled={!inside} onClick={() => sit()} />
+                  {isIct ? (
+                    <PlaceAction emoji="🖥️" title="Sit at a computer" price="Free" note="Find your course and practise past questions." disabled={!inside} onClick={() => sitAtComputer()} />
+                  ) : (
+                    <PlaceAction emoji="🪑" title={isChurch ? 'Sit on a pew' : 'Take a seat'} price="Free" disabled={!inside} onClick={() => sit()} />
+                  )}
                 </>
               ) : null
             }
           />
-        ) : !hall.seats.length ? null : (
+        ) : waiting || !hall.seats.length ? null : (
           <PlaceActions>
             {isChurch ? (
               <PlaceAction
@@ -521,8 +646,8 @@ export function HallScreen({ hallId }: { hallId: string }) {
             <BookOpen size={14} aria-hidden="true" /> {hall.office ? `The office is closed. Open ${view.venue.hours}.` : `The hall is locked. Classes run ${view.venue.hours}.`}
           </p>
         ) : null}
-        {isHere && building?.showJobs ? <JobsPanel placeId={hallId} /> : null}
-        {inside ? (
+        {isHere && building?.showJobs && !waiting ? <JobsPanel placeId={hallId} /> : null}
+        {inside && !waiting ? (
           <PlacePeople
             count={count}
             people={presence.others.slice(0, 6).map((p) => ({ id: p.userId, username: p.username, look: p.appearance }))}

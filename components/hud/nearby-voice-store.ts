@@ -30,6 +30,8 @@ type State = {
   others: number
   talking: string | null
   talkingMore: number
+  /** Everyone speaking right now that you can hear, and you */
+  speaking: VoiceFace[]
   /** Place sheets showing the pill right now */
   shown: number
 }
@@ -49,11 +51,16 @@ let state: State = {
   others: 0,
   talking: null,
   talkingMore: 0,
+  speaking: [],
   shown: 0,
 }
 const listeners = new Set<() => void>()
 let toggleImpl: (() => Promise<void>) | null = null
 let leaveTimer: number | null = null
+/** The seat was taken by tapping the mic: open it once connected. */
+let talkOnJoin = false
+/** How loud each person is from where you stand (0 = too far to hear). Null: the whole place hears itself. */
+let hearing: ((userId: string) => number) | null = null
 
 function set(patch: Partial<State>) {
   state = { ...state, ...patch }
@@ -66,10 +73,21 @@ export const nearbyVoice = {
     listeners.add(l)
     return () => listeners.delete(l)
   },
-  report(patch: Pick<Partial<State>, 'micOn' | 'others' | 'talking' | 'talkingMore' | 'members'>) {
+  report(patch: Pick<Partial<State>, 'micOn' | 'others' | 'talking' | 'talkingMore' | 'members' | 'speaking'>) {
+    const ids = (list?: VoiceFace[]) => list?.map((m) => m.id).join()
     const sameMembers = !patch.members || (patch.members.length === state.members.length && patch.members.every((m, i) => m.id === state.members[i]?.id))
-    if (patch.micOn === state.micOn && patch.others === state.others && patch.talking === state.talking && patch.talkingMore === state.talkingMore && sameMembers) return
+    if (patch.micOn === state.micOn && patch.others === state.others && patch.talking === state.talking && patch.talkingMore === state.talkingMore && sameMembers && ids(patch.speaking) === ids(state.speaking)) return
     set(patch)
+  },
+  setHearing(fn: ((userId: string) => number) | null) {
+    hearing = fn
+  },
+  volumeOf: (userId: string) => hearing?.(userId) ?? 1,
+  /** True once, right after a join that was a tap on the mic. */
+  takeTalk() {
+    const talk = talkOnJoin
+    talkOnJoin = false
+    return talk
   },
   setToggle(fn: (() => Promise<void>) | null) {
     toggleImpl = fn
@@ -98,8 +116,9 @@ export const nearbyVoice = {
       })
   },
   /** Explicit join only: the server hands out a token on this call and nowhere else. */
-  async join(onError: (text: string) => void, home?: string) {
+  async join(onError: (text: string) => void, home?: string, talk = false) {
     if (state.seat || state.busy) return
+    talkOnJoin = talk
     set({ busy: true })
     const res = await apiPost<{ ok: true; url: string; token: string; place: string }>('/nearby/voice', home ? { home } : {})
     if (res.ok) set({ busy: false, seat: { url: res.url, token: res.token, place: res.place, home } })
@@ -112,7 +131,7 @@ export const nearbyVoice = {
     if (state.seat && toggleImpl) await toggleImpl()
   },
   leave() {
-    set({ seat: null, micOn: false, others: 0, talking: null, talkingMore: 0, members: [] })
+    set({ seat: null, micOn: false, others: 0, talking: null, talkingMore: 0, speaking: [], members: [] })
   },
   /** A place sheet's pill appeared / went away; no sheet for a moment = you left the place. */
   shownChange(delta: 1 | -1) {

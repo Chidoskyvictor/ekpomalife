@@ -199,6 +199,8 @@ export function RoomPlayer({
   onMove,
   spawn,
   stick,
+  viewYaw,
+  hideBody = false,
 }: {
   layout: RoomLayout
   /** Start here instead of the last saved spot (e.g. at your gate / just inside the door). */
@@ -211,6 +213,10 @@ export function RoomPlayer({
   onMove?: (move: PlayerMove) => void
   /** An on-screen joystick (-1..1 each way, screen directions): walks like held arrow keys. */
   stick?: { x: number; z: number }
+  /** Third / first person: which way the camera faces, so "up" on the stick or keys walks that way. */
+  viewYaw?: React.RefObject<number | null>
+  /** First person: you don't see your own body. */
+  hideBody?: boolean
 }) {
   const look = normalizeAppearance(appearance ?? DEFAULT_APPEARANCE)
   const nav = useMemo(() => makeNav(layout), [layout])
@@ -224,7 +230,7 @@ export function RoomPlayer({
   /** Waypoints still to walk (last one is where the player tapped). */
   const path = useRef<[number, number][]>([])
   const held = useRef(new Set<string>())
-  const heading = useRef(-Math.PI / 4)
+  const heading = useRef(layout.startHeading ?? -Math.PI / 4)
   const moving = useRef(false)
   const pose = useRef<FigurePose | null>(null)
   /** A paired affectionate pose in progress: walk to the spot, then hold the pose until `until`. */
@@ -334,6 +340,12 @@ export function RoomPlayer({
     const dt = Math.min(delta, 0.05)
     const now = state.clock.elapsedTime
 
+    // Third / first person: a firm push on the joystick stands you up (or stops you heading to a seat)
+    if (task.current && viewYaw?.current != null && stick && Math.hypot(stick.x, stick.z) > 0.4) {
+      stopUsing()
+      path.current = []
+    }
+
     // —— Using a piece of furniture: hold the pose, then stand back up ——
     const job = task.current
     if (job?.using) {
@@ -402,7 +414,7 @@ export function RoomPlayer({
         dz += stick!.z
       }
       // Rotate input so "up" walks away from the camera: 45° for the corner view (camera at −x, +z)
-      const turn = layout.view === 'front' ? 0 : Math.PI / 4
+      const turn = viewYaw?.current ?? (layout.view === 'front' ? 0 : Math.PI / 4)
       const rx = dx * Math.cos(turn) + dz * Math.sin(turn)
       const rz = dz * Math.cos(turn) - dx * Math.sin(turn)
       dx = rx
@@ -534,7 +546,7 @@ export function RoomPlayer({
         <meshBasicMaterial color="#2f7cf6" transparent opacity={0.8} depthWrite={false} />
       </mesh>
 
-      <group ref={body} position={[pos.current[0], 0, pos.current[1]]} rotation={[0, heading.current, 0]}>
+      <group ref={body} visible={!hideBody} position={[pos.current[0], 0, pos.current[1]]} rotation={[0, heading.current, 0]}>
         <mesh ref={shadow} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.015, 0]}>
           <circleGeometry args={[0.32, 24]} />
           <meshBasicMaterial color="#000" transparent opacity={0.18} depthWrite={false} />

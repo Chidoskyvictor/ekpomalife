@@ -7,8 +7,8 @@ import { CharacterFigure, type FigurePose } from '@/components/look/character-fi
 import type { FoodNpc } from '@/lib/game/food-room'
 
 /** A food place's staff behind the counter and its diners. Tap staff to order, diners to chat. */
-export function FoodNpcs({ npcs, onTap, bubbles }: { npcs: FoodNpc[]; onTap?: (npc: FoodNpc) => void; bubbles?: Record<string, string> }) {
-  const sit = useRef<FigurePose | null>('sit')
+export function FoodNpcs({ npcs, onTap, bubbles, staffIcon = '🍛', names = true, steady = false, atComputer = false }: { /** Seated ones are writing at a computer. */ atComputer?: boolean; /** Name tags keep one readable size however far the camera is. */ steady?: boolean; staffIcon?: string; /** Show name tags and speech. */ names?: boolean; npcs: FoodNpc[]; onTap?: (npc: FoodNpc) => void; bubbles?: Record<string, string> }) {
+  const sit = useRef<FigurePose | null>(atComputer ? 'exam' : 'sit')
   const stand = useRef<FigurePose | null>(null)
   const still = useRef(false)
   return (
@@ -30,7 +30,8 @@ export function FoodNpcs({ npcs, onTap, bubbles }: { npcs: FoodNpc[]; onTap?: (n
                 <meshBasicMaterial transparent opacity={0} depthWrite={false} />
               </mesh>
             ) : null}
-            <Html position={[0, npc.seated ? 1.95 : 2.15, 0]} center distanceFactor={9} zIndexRange={[10, 0]} style={{ pointerEvents: 'none' }}>
+            {/* Hidden, not removed: a tag added while its person is behind the camera would float in the wrong place */}
+            <Html position={[0, npc.seated ? 1.95 : 2.15, 0]} center distanceFactor={steady ? undefined : 9} zIndexRange={[10, 0]} style={{ pointerEvents: 'none', visibility: names ? 'visible' : 'hidden' }}>
               {bubble ? (
                 <span className={bubbleStyles.speech}>
                   <span className={bubbleStyles.speechName}>{npc.name}</span>
@@ -49,7 +50,7 @@ export function FoodNpcs({ npcs, onTap, bubbles }: { npcs: FoodNpc[]; onTap?: (n
                     whiteSpace: 'nowrap',
                   }}
                 >
-                  {npc.seated ? npc.name : `🍛 ${npc.name}`}
+                  {npc.seated ? npc.name : `${staffIcon} ${npc.name}`}
                 </span>
               )}
             </Html>
